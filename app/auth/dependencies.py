@@ -3,7 +3,7 @@ from app.models.session import UserSession
 from fastapi import Cookie, HTTPException, Depends
 from app.config import config
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, update
+from sqlalchemy import select, func
 from app.database import get_db
 from app.utils.types import ErrorCode
 import hashlib

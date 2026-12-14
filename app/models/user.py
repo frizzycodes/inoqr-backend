@@ -18,7 +18,7 @@ class User(Base):
     )
     provider_user_id: Mapped[str] = mapped_column(TEXT, nullable=False)
     email: Mapped[str] = mapped_column(TEXT, nullable=False)
-    image_url: Mapped[str] = mapped_column(TEXT, nullable=False)
+    image_url: Mapped[str | None] = mapped_column(TEXT, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
