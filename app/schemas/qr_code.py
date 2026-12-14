@@ -1,4 +1,3 @@
-
 from datetime import datetime
 from uuid import UUID
 
@@ -23,6 +22,7 @@ class QrCodeResponse(BaseModel):
     slug: str
     destination: str
     resolver_url: str | None = None
+    total_scans: int | None = None
     created_at: datetime
     updated_at: datetime
 

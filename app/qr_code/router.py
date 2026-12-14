@@ -1,4 +1,3 @@
-
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status, Query
@@ -8,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.utils.types import ErrorCode
 from app.auth.dependencies import get_current_user
 from app.database import get_db
-from app.models.qr_code import QrCode
+from app.models import QrCode, QrScans
 from app.models.user import User
 from app.schemas.qr_code import (
     QrCodeCreate,
@@ -21,7 +20,6 @@ from app.qr_code.service import (
     qr_code_to_response,
     ensure_folder_owned,
 )
-
 
 router = APIRouter(
     prefix="/api/v1/qrs",
@@ -45,30 +43,38 @@ async def list_qr_codes(
     if folder_id is not None:
         filters.append(QrCode.folder_id == folder_id)
 
-    count_result = await db.execute(
-        select(func.count())
-        .select_from(QrCode)
-        .where(*filters)
-    )
-
-    total = count_result.scalar_one()
     offset = (page - 1) * page_size
+    total_result = await db.execute(
+        select(func.count()).select_from(QrCode).where(*filters)
+    )
+    total = total_result.scalar_one()
 
-    result = await db.execute(
+    qr_result = await db.execute(
         select(QrCode)
         .where(*filters)
         .order_by(QrCode.created_at.desc())
         .offset(offset)
         .limit(page_size)
     )
+    qr_codes = qr_result.scalars().all()
 
-    qr_codes = result.scalars().all()
+    scan_counts: dict[UUID, int] = {}
+    if qr_codes:
+        qr_ids = [qr.id for qr in qr_codes]
+        counts_result = await db.execute(
+            select(QrScans.qr_id, func.count(QrScans.id))
+            .where(QrScans.qr_id.in_(qr_ids))
+            .group_by(QrScans.qr_id)
+        )
+        scan_counts = dict(counts_result.all())
 
+    items = []
+    for qr_code in qr_codes:
+        response = qr_code_to_response(qr_code)
+        response.total_scans = scan_counts.get(qr_code.id, 0)
+        items.append(response)
     return {
-        "items": [
-            qr_code_to_response(qr_code)
-            for qr_code in qr_codes
-        ],
+        "items": items,
         "total": total,
         "page": page,
         "page_size": page_size,
