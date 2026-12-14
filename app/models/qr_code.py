@@ -49,3 +49,6 @@ class QrCode(Base):
         foreign_keys="[QrCode.folder_id, QrCode.user_id]",
         overlaps="qrcodes,user",
     )  # Many to One
+    qr_scans: Mapped[list["QrScans"]] = relationship(
+        "QrScans", back_populates="qrcode", cascade="all, delete-orphan"
+    )

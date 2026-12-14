@@ -5,6 +5,7 @@ from app.models.user import User
 from app.models.session import UserSession
 from app.models.folder import Folder
 from app.models.qr_code import QrCode
+from app.models.qr_scans import QrScans
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
