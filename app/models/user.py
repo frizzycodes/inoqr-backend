@@ -30,13 +30,20 @@ class User(Base):
     )
 
     sessions: Mapped[list["UserSession"]] = relationship(
-        "UserSession", back_populates="user", cascade="all, delete-orphan"
+        "UserSession",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )  # One to Many
     folders: Mapped[list["Folder"]] = relationship(
-        "Folder", back_populates="user", cascade="all, delete-orphan"
+        "Folder",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )  # One to Many
     qrcodes: Mapped[list["QrCode"]] = relationship(
         "QrCode",
         back_populates="user",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )  # One to Many

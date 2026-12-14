@@ -1,9 +1,5 @@
 from app.models.base import Base
-from sqlalchemy import (
-    func,
-    ForeignKey,
-    CheckConstraint,
-)
+from sqlalchemy import func, ForeignKey, CheckConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, TEXT, TIMESTAMP
 import uuid
@@ -29,6 +25,7 @@ class UserSession(Base):
     )
     __table_args__ = (
         CheckConstraint("expires_at > created_at", name="chk_session_expiry"),
+        Index("idx_sessions_expires_at", "expires_at"),
     )
 
     user: Mapped["User"] = relationship(
