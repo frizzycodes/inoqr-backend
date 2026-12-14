@@ -3,7 +3,7 @@ import hashlib
 from app.models.user import User
 from app.models.session import UserSession
 from app.utils.types import AuthProvider
-from sqlalchemy import select, func, delete
+from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from datetime import datetime, timedelta, timezone
 
@@ -12,15 +12,15 @@ async def get_or_create_user(
     profile: dict, provider: AuthProvider, db: AsyncSession
 ) -> User:
     if provider == AuthProvider.google:
-        name = profile["name"]
+        name = profile.get("name") or "Steve"
         provider_user_id = profile["sub"]
         email = profile["email"]
-        image_url = profile["picture"]
+        image_url = profile.get("picture") or None
     elif provider == AuthProvider.github:
-        name = profile["name"]
+        name = profile.get("name") or profile.get("login") or "Alex"
         provider_user_id = str(profile["id"])
         email = profile["email"]
-        image_url = profile["avatar_url"]
+        image_url = profile.get("avatar_url") or None
 
     stmt = select(User).where(
         User.provider == provider, User.provider_user_id == provider_user_id

@@ -27,6 +27,65 @@ router = APIRouter(
 )
 
 
+@router.post(
+    "/",
+    response_model=QrCodeResponse,
+    response_model_exclude={"total_scans"},
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_qr(
+    data: QrCodeCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if data.folder_id is not None:
+        await ensure_folder_owned(
+            db,
+            data.folder_id,
+            current_user.id,
+        )
+
+    qr_code = await create_qr_code(
+        db=db,
+        user_id=current_user.id,
+        destination=str(data.destination),
+        folder_id=data.folder_id,
+    )
+
+    return qr_code_to_response(qr_code)
+
+
+@router.get(
+    "/{qr_id}/",
+    response_model=QrCodeResponse,
+    response_model_exclude={"total_scans"},
+)
+async def get_qr_code(
+    qr_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(QrCode).where(
+            QrCode.id == qr_id,
+            QrCode.user_id == current_user.id,
+        )
+    )
+
+    qr_code = result.scalar_one_or_none()
+
+    if qr_code is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": ErrorCode.NOT_FOUND,
+                "message": "QR code not found",
+            },
+        )
+
+    return qr_code_to_response(qr_code)
+
+
 @router.get(
     "/",
     response_model=QrCodeListResponse,
@@ -81,66 +140,10 @@ async def list_qr_codes(
     }
 
 
-@router.post(
-    "/",
-    response_model=QrCodeResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_qr(
-    data: QrCodeCreate,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    if data.folder_id is not None:
-        await ensure_folder_owned(
-            db,
-            data.folder_id,
-            current_user.id,
-        )
-
-    qr_code = await create_qr_code(
-        db=db,
-        user_id=current_user.id,
-        destination=str(data.destination),
-        folder_id=data.folder_id,
-    )
-
-    return qr_code_to_response(qr_code)
-
-
-@router.get(
-    "/{qr_id}/",
-    response_model=QrCodeResponse,
-)
-async def get_qr_code(
-    qr_id: UUID,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    result = await db.execute(
-        select(QrCode).where(
-            QrCode.id == qr_id,
-            QrCode.user_id == current_user.id,
-        )
-    )
-
-    qr_code = result.scalar_one_or_none()
-
-    if qr_code is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={
-                "code": ErrorCode.NOT_FOUND,
-                "message": "QR code not found",
-            },
-        )
-
-    return qr_code_to_response(qr_code)
-
-
 @router.patch(
     "/{qr_id}/",
     response_model=QrCodeResponse,
+    response_model_exclude={"total_scans"},
 )
 async def update_qr_code(
     qr_id: UUID,
@@ -166,7 +169,15 @@ async def update_qr_code(
             },
         )
 
-    if data.destination is not None:
+    if "destination" in data.model_fields_set:
+        if data.destination is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": ErrorCode.VALIDATION_ERROR,
+                    "message": "Qr Destination cannot be null",
+                },
+            )
         qr_code.destination = str(data.destination)
 
     if "folder_id" in data.model_fields_set:
@@ -176,11 +187,11 @@ async def update_qr_code(
                 data.folder_id,
                 current_user.id,
             )
-
         qr_code.folder_id = data.folder_id
 
-    await db.commit()
-    await db.refresh(qr_code)
+    if "folder_id" in data.model_fields_set or "destination" in data.model_fields_set:
+        await db.commit()
+        await db.refresh(qr_code)
 
     return qr_code_to_response(qr_code)
 

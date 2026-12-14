@@ -1,12 +1,7 @@
-from sqlalchemy import (
-    func,
-    ForeignKey,
-    CheckConstraint,
-)
+from sqlalchemy import func, ForeignKey, CheckConstraint, UniqueConstraint
 from app.models.base import Base
 from sqlalchemy.dialects.postgresql import UUID, TEXT, TIMESTAMP
 from datetime import datetime
-from sqlalchemy import func, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 import uuid
 
@@ -41,4 +36,6 @@ class Folder(Base):
         "QrCode",
         back_populates="folder",
         primaryjoin="and_(QrCode.folder_id == Folder.id, QrCode.user_id == Folder.user_id)",
+        passive_deletes=True,
+        overlaps="qrcodes",
     )  # One to Many

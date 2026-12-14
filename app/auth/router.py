@@ -3,7 +3,7 @@ from authlib.integrations.base_client.errors import MismatchingStateError, OAuth
 from app.config import config
 from app.auth.oauth import oauth
 from app.auth.dependencies import get_current_user
-from app.schemas.user import UserEnvelope
+from app.schemas.user import UserResponse
 from app.schemas.error import ErrorResponse
 from app.models.user import User
 from app.database import get_db
@@ -37,6 +37,7 @@ async def google_auth_callback(request: Request, db: AsyncSession = Depends(get_
         profile: dict = token["userinfo"]
         user = await get_or_create_user(profile, AuthProvider.google, db)
         session_token = await create_session(user, db)
+        await db.commit()
 
     except MismatchingStateError:
         logger.exception("Google authentication failed")
@@ -57,7 +58,7 @@ async def google_auth_callback(request: Request, db: AsyncSession = Depends(get_
         secure=True,
         httponly=True,
         path="/",
-        samesite="strict",
+        samesite="none",
         max_age=604800,
     )
     return redirect
@@ -81,11 +82,12 @@ async def github_auth_callback(request: Request, db: AsyncSession = Depends(get_
             "user/emails",
             token=token,
         )
-
+        profile_response.raise_for_status()
+        email_response.raise_for_status()
         verified_email = None
         for item in email_response.json():
-            if item["primary"] and item["verified"]:
-                verified_email = item["email"]
+            if item.get("primary") and item.get("verified"):
+                verified_email = item.get("email")
                 break
         if verified_email is None:
             return redirect_to_frontend("/?error=authentication_failed")
@@ -94,6 +96,7 @@ async def github_auth_callback(request: Request, db: AsyncSession = Depends(get_
         profile["email"] = verified_email
         user = await get_or_create_user(profile, AuthProvider.github, db)
         session_token = await create_session(user, db)
+        await db.commit()
     except MismatchingStateError:
         logger.exception("GitHub authentication failed")
         return redirect_to_frontend("/?error=authentication_failed")
@@ -113,7 +116,7 @@ async def github_auth_callback(request: Request, db: AsyncSession = Depends(get_
         secure=True,
         httponly=True,
         path="/",
-        samesite="strict",
+        samesite="none",
         max_age=604800,
     )
     return redirect
@@ -121,14 +124,14 @@ async def github_auth_callback(request: Request, db: AsyncSession = Depends(get_
 
 @router.get(
     "/me/",
-    response_model=UserEnvelope,
+    response_model=UserResponse,
     status_code=200,
     responses={
         401: {"model": ErrorResponse},
     },
 )
 async def get_me(current_user: User = Depends(get_current_user)):
-    return {"data": current_user, "message": "User Found"}
+    return current_user
 
 
 @router.post("/logout/", status_code=303)
@@ -138,8 +141,15 @@ async def logout(
 ):
     if session_token is not None:
         await discard_session(session_token, db)
+        await db.commit()
     redirect = redirect_to_frontend("/", status_code=303)
-    redirect.delete_cookie(key=config.SESSION_COOKIE_NAME, path="/")
+    redirect.delete_cookie(
+        key=config.SESSION_COOKIE_NAME,
+        path="/",
+        secure=True,
+        httponly=True,
+        samesite="none",
+    )
     return redirect
 
 
@@ -148,6 +158,13 @@ async def delete_account(
     current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
     await delete_user(current_user, db)
+    await db.commit()
     redirect = redirect_to_frontend("/", status_code=303)
-    redirect.delete_cookie(key=config.SESSION_COOKIE_NAME, path="/")
+    redirect.delete_cookie(
+        key=config.SESSION_COOKIE_NAME,
+        path="/",
+        secure=True,
+        httponly=True,
+        samesite="none",
+    )
     return redirect

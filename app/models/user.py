@@ -18,7 +18,7 @@ class User(Base):
     )
     provider_user_id: Mapped[str] = mapped_column(TEXT, nullable=False)
     email: Mapped[str] = mapped_column(TEXT, nullable=False)
-    image_url: Mapped[str] = mapped_column(TEXT, nullable=False)
+    image_url: Mapped[str | None] = mapped_column(TEXT, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
@@ -30,13 +30,20 @@ class User(Base):
     )
 
     sessions: Mapped[list["UserSession"]] = relationship(
-        "UserSession", back_populates="user", cascade="all, delete-orphan"
+        "UserSession",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )  # One to Many
     folders: Mapped[list["Folder"]] = relationship(
-        "Folder", back_populates="user", cascade="all, delete-orphan"
+        "Folder",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )  # One to Many
     qrcodes: Mapped[list["QrCode"]] = relationship(
         "QrCode",
         back_populates="user",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )  # One to Many

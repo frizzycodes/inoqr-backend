@@ -36,11 +36,11 @@ async def shttp_exception_handler(_: Request, exc: StareletteHttpException):
 
 
 async def validation_exception_handler(_: Request, exc: RequestValidationError):
-    errors_dict={}
+    errors_dict = {}
     for error in exc.errors():
-        loc=error["loc"]
-        errors_dict[str(loc[-1])] = error["msg"]
-    
+        loc = error["loc"]
+        errors_dict[str(loc[-1] if loc else "body")] = error["msg"]
+
     response = ErrorResponse(
         error=ErrorDetail(
             code=ErrorCode.VALIDATION_ERROR,

@@ -1,9 +1,8 @@
-
-from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.utils.types import ErrorCode
@@ -16,15 +15,108 @@ from app.schemas.folder import (
     FolderCreate,
     FolderUpdate,
     FolderResponse,
-    FolderCreateResponse,
     FolderListResponse,
 )
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(
     prefix="/api/v1/folders",
     tags=["Folders"],
 )
+
+
+@router.post(
+    "/",
+    response_model=FolderResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_folder(
+    data: FolderCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    folder_name = data.name.strip()
+
+    if not folder_name:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": ErrorCode.VALIDATION_ERROR,
+                "message": "Folder name cannot be empty or whitespace only",
+            },
+        )
+
+    result = await db.execute(
+        select(Folder).where(
+            Folder.user_id == current_user.id,
+            Folder.name == folder_name,
+        )
+    )
+
+    existing_folder = result.scalar_one_or_none()
+
+    if existing_folder is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": ErrorCode.CONFLICT,
+                "message": "Folder with this name already exists",
+            },
+        )
+
+    folder = Folder(
+        user_id=current_user.id,
+        name=folder_name,
+    )
+
+    try:
+        db.add(folder)
+        await db.commit()
+    except IntegrityError:
+        logger.exception("Integrity Error, Folder alredy exists with the name")
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": ErrorCode.CONFLICT,
+                "message": "Folder with this name already exists",
+            },
+        )
+
+    return folder
+
+
+@router.get(
+    "/{folder_id}/",
+    response_model=FolderResponse,
+)
+async def get_folder(
+    folder_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(Folder).where(
+            Folder.id == folder_id,
+            Folder.user_id == current_user.id,
+        )
+    )
+
+    folder = result.scalar_one_or_none()
+
+    if folder is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": ErrorCode.NOT_FOUND,
+                "message": "Folder not found",
+            },
+        )
+
+    return folder
 
 
 @router.get(
@@ -65,89 +157,6 @@ async def list_folders(
     }
 
 
-@router.post(
-    "/",
-    response_model=FolderCreateResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_folder(
-    data: FolderCreate,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    folder_name = data.name.strip()
-
-    if not folder_name:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={
-                "message": "Folder name cannot be empty or whitespace only",
-            },
-        )
-
-    result = await db.execute(
-        select(Folder).where(
-            Folder.user_id == current_user.id,
-            Folder.name == folder_name,
-        )
-    )
-
-    existing_folder = result.scalar_one_or_none()
-
-    if existing_folder is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": ErrorCode.CONFLICT,
-                "message": "Folder with this name already exists",
-            },
-        )
-
-    folder = Folder(
-        user_id=current_user.id,
-        name=folder_name,
-    )
-
-    db.add(folder)
-    await db.commit()
-    await db.refresh(folder)
-
-    return {
-        "data": folder,
-        "message": "Folder created successfully",
-    }
-
-
-@router.get(
-    "/{folder_id}/",
-    response_model=FolderResponse,
-)
-async def get_folder(
-    folder_id: UUID,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    result = await db.execute(
-        select(Folder).where(
-            Folder.id == folder_id,
-            Folder.user_id == current_user.id,
-        )
-    )
-
-    folder = result.scalar_one_or_none()
-
-    if folder is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={
-                "code": ErrorCode.NOT_FOUND,
-                "message": "Folder not found",
-            },
-        )
-
-    return folder
-
-
 @router.patch(
     "/{folder_id}/",
     response_model=FolderResponse,
@@ -176,13 +185,21 @@ async def update_folder(
             },
         )
 
-    if data.name is not None:
+    if "name" in data.model_fields_set:
+        if data.name is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": ErrorCode.VALIDATION_ERROR,
+                    "message": "Folder name cannot be null or empty",
+                },
+            )
         folder_name = data.name.strip()
-
         if not folder_name:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail={
+                    "code": ErrorCode.VALIDATION_ERROR,
                     "message": "Folder name cannot be empty or whitespace only",
                 },
             )
@@ -205,14 +222,20 @@ async def update_folder(
                     "message": "Folder with this name already exists",
                 },
             )
-
         folder.name = folder_name
-
-    folder.updated_at = datetime.now(timezone.utc)
-
-    await db.commit()
-    await db.refresh(folder)
-
+        try:
+            await db.commit()
+            await db.refresh(folder)
+        except IntegrityError:
+            logger.exception("Integrity Error, Folder alredy exists with the name")
+            await db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": ErrorCode.CONFLICT,
+                    "message": "Folder with this name already exists",
+                },
+            )
     return folder
 
 
