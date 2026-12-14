@@ -1,12 +1,16 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 import logging
-
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware as OAuthMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi_swagger_ui_theme import setup_swagger_ui_theme
 
 from app.config import config
+from app.database import get_db
 from app.auth.router import router as auth_router
 from app.resolver.router import router as resolver_router
 from app.folder.router import router as folder_router
@@ -21,6 +25,7 @@ from app.exceptions import (
 )
 
 setup_logging()
+logger = logging.getLogger(__name__)
 
 
 app = FastAPI(
@@ -45,8 +50,14 @@ if config.DEBUG:
 
 
 app.add_middleware(
-    OAuthMiddleware,
-    secret_key=config.SECRET_KEY,
+    OAuthMiddleware, secret_key=config.SECRET_KEY, https_only=not config.DEBUG
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[config.FRONTEND_URL.rstrip("/")],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
@@ -75,15 +86,24 @@ app.include_router(folder_router)
 app.include_router(analytics_router)
 
 
+@app.get("/health/", tags=["Health"])
+async def health_check(db: AsyncSession = Depends(get_db)):
+    try:
+        await db.execute(text("SELECT 1"))
+        return {"status": "ok"}
+    except Exception:
+        logger.exception("Health check failed")
+        return JSONResponse(status_code=503, content={"status": "unhealthy"})
+
+
 if __name__ == "__main__":
     import uvicorn as uv
 
-    logging.getLogger(__name__).info("Application has Started")
+    logger.info("Application has Started")
 
     uv.run(
         "main:app",
         host="127.0.0.1",
         port=8000,
         reload=True,
-        reload_excludes=["**/logs/*"],
     )

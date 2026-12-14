@@ -3,7 +3,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    #Database
+    # Database
     DB_DRIVER: str
     DB_USER: str
     DB_PASSWORD: str
@@ -24,11 +24,12 @@ class Settings(BaseSettings):
     API_BASE_URL: str = "http://127.0.0.1:8000"
     DEBUG: bool = False
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8",extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+    )
 
-    def get(self,key:str,default:Any =None)-> Any:
-        return getattr(self,key,default)
-    def __call__(self, key: str, default: Any = None) -> Any:
+    def get(self, key: str, default: Any = None) -> Any:
         return getattr(self, key, default)
+
 
 config = Settings()
