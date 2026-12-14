@@ -14,7 +14,7 @@ class QrCode(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    folder_id: Mapped[uuid.UUID] = mapped_column(UUID, nullable=True)
+    folder_id: Mapped[uuid.UUID | None] = mapped_column(UUID, nullable=True)
     slug: Mapped[str] = mapped_column(VARCHAR(25), unique=True, nullable=False)
     destination: Mapped[str] = mapped_column(TEXT, nullable=False)
     created_at: Mapped[datetime] = mapped_column(

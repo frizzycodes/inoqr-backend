@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import config
@@ -11,6 +12,10 @@ from app.models.folder import Folder
 from app.models.qr_code import QrCode
 from app.schemas.qr_code import QrCodeResponse
 from app.utils.types import ErrorCode
+
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 def generate_qr_slug(length: int = 8) -> str:
@@ -22,9 +27,7 @@ def generate_qr_slug(length: int = 8) -> str:
 def qr_code_to_response(qr_code: QrCode) -> QrCodeResponse:
     """Convert a QR code model into its response schema."""
     response = QrCodeResponse.model_validate(qr_code)
-    response.resolver_url = (
-        f"{config.API_BASE_URL}/r/{qr_code.slug}/"
-    )
+    response.resolver_url = f"{config.API_BASE_URL}/r/{qr_code.slug}/"
     return response
 
 
@@ -62,9 +65,7 @@ async def create_qr_code(
     while True:
         slug = generate_qr_slug()
 
-        result = await db.execute(
-            select(QrCode).where(QrCode.slug == slug)
-        )
+        result = await db.execute(select(QrCode).where(QrCode.slug == slug))
 
         existing_qr = result.scalar_one_or_none()
 
@@ -77,9 +78,18 @@ async def create_qr_code(
         slug=slug,
         destination=destination,
     )
-
-    db.add(qr_code)
-    await db.commit()
-    await db.refresh(qr_code)
+    try:
+        db.add(qr_code)
+        await db.commit()
+    except IntegrityError:
+        logger.exception("Integrity error, QR Code already exists")
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": ErrorCode.CONFLICT,
+                "message": "QR Code already exists",
+            },
+        )
 
     return qr_code
