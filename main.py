@@ -8,9 +8,10 @@ from starlette.middleware.sessions import SessionMiddleware as OAuthMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi_swagger_ui_theme import setup_swagger_ui_theme
+from contextlib import asynccontextmanager
 
 from app.config import config
-from app.database import get_db
+from app.database import get_db, engine
 from app.auth.router import router as auth_router
 from app.resolver.router import router as resolver_router
 from app.folder.router import router as folder_router
@@ -28,10 +29,21 @@ setup_logging()
 logger = logging.getLogger(__name__)
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logger.info("Application starting up")
+    try:
+        yield
+    finally:
+        logger.info("Shutting down, disposing database engine")
+        await engine.dispose()
+
+
 app = FastAPI(
     docs_url=None,
     redoc_url=None,
     openapi_url="/openapi.json" if config.DEBUG else None,
+    lifespan=lifespan,
 )
 if config.DEBUG:
     setup_swagger_ui_theme(
