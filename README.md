@@ -11,11 +11,42 @@
 
 This repository contains the backend infrastructure for the platform, including:
 
-- Authentication and user sessions
-- User and folder management
-- Dynamic QR code management
-- QR code resolution
+- OAuth authentication and cookie sessions (Google & GitHub)
+- Folder organization and dynamic QR code management
+- Public QR resolution and scan tracking
+- Scan analytics
 - Database management and migrations
+
+## API Documentation
+
+Full endpoint references, request/response schemas, cookie auth rules, and error formats are in [docs/README.md](docs/README.md).
+
+- When `DEBUG=True`, interactive Swagger UI is available at `/docs/` and the OpenAPI schema at `/openapi.json`.
+- Cross-origin frontend requests must send credentials (`credentials: "include"` / `withCredentials: true`).
+
+## Local Development
+
+1. Copy `.env.sample` to `.env` and fill in your database and OAuth credentials:
+   - Set `FRONTEND_URL` to your exact frontend origin (e.g., `http://localhost:5173`, no trailing `/`) so CORS and redirects match.
+   - Set `DB_HOST=db` when using Docker Compose, or `localhost` for a local PostgreSQL instance.
+
+2. Run with **Docker Compose** (starts PostgreSQL, runs migrations, and boots the API on port `8000`):
+
+```bash
+docker compose up --build
+```
+
+Or run **locally with Python**:
+
+```bash
+python -m venv venv
+# Activate the virtual environment, then:
+pip install -r requirements.txt
+alembic upgrade head
+uvicorn main:app --reload
+```
+
+Verify the server is up at `GET http://127.0.0.1:8000/health/`.
 
 ## Contributors
 
