@@ -44,8 +44,8 @@ Exchanges the provider authorization `code` (verifying `state` and PKCE), provis
 
 - **GitHub email rule:** Requires a primary verified email from `GET /user/emails`; otherwise fails authentication. If `name` is blank on GitHub, it falls back to `login`.
 - **Success Response:** `302 Found` to `{FRONTEND_URL}{return_to}` with cookie:
-  - Name: `__Host-inoqr_session_id`
-  - Flags: `HttpOnly; Secure; SameSite=none; Path=/; Max-Age=604800`
+  - Name: `__Host-inoqr_session_id` (`inoqr_session_id` when `DEBUG=True`)
+  - Flags: `HttpOnly; Secure; SameSite=none; Path=/; Max-Age=604800` (when `DEBUG=True`: `HttpOnly; SameSite=lax; Path=/; Max-Age=604800`)
 - **Failure Redirects (`302 Found`):**
   - `{FRONTEND_URL}/?error=authentication_failed` — State mismatch, OAuth error, or missing primary verified GitHub email.
   - `{FRONTEND_URL}/?error=server_error` — Provider API HTTP error, database failure, or unexpected server error.
@@ -84,7 +84,13 @@ Exchanges the provider authorization `code` (verifying `state` and PKCE), provis
 
 **Auth:** Reads `__Host-inoqr_session_id` if present (idempotent if missing or already expired).
 
-Deletes the matching session record, clears `__Host-inoqr_session_id` (`Max-Age=0; Path=/; Secure; HttpOnly; SameSite=none`), and responds with `303 See Other` to `{FRONTEND_URL}/`.
+Deletes the matching session record, clears the session cookie (`Max-Age=0; Path=/; HttpOnly`, matching the active `Secure`/`SameSite` flags), and responds with `200 OK`:
+
+```json
+{
+  "message": "Logged out successfully"
+}
+```
 
 ---
 
@@ -94,4 +100,10 @@ Deletes the matching session record, clears `__Host-inoqr_session_id` (`Max-Age=
 
 **Auth:** Required (`401 UNAUTHORIZED` JSON error if unauthenticated).
 
-Permanently deletes the user (cascading all sessions, folders, QR codes, and scan records), clears `__Host-inoqr_session_id`, and responds with `303 See Other` to `{FRONTEND_URL}/`.
+Permanently deletes the user (cascading all sessions, folders, QR codes, and scan records), clears the session cookie, and responds with `200 OK`:
+
+```json
+{
+  "message": "Account deleted successfully"
+}
+```

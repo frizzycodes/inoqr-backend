@@ -14,7 +14,7 @@ All folder endpoints require authentication (`401 UNAUTHORIZED` when unauthentic
 | `GET` | `/api/v1/folders/` | `200` | List user's folders (paginated). |
 | `GET` | `/api/v1/folders/{folder_id}/` | `200` | Retrieve a single folder. |
 | `PATCH` | `/api/v1/folders/{folder_id}/` | `200` | Rename a folder. |
-| `DELETE` | `/api/v1/folders/{folder_id}/` | `204` | Delete a folder (unassigns its QR codes). |
+| `DELETE` | `/api/v1/folders/{folder_id}/` | `204` | Delete a folder and all QR codes inside it. |
 
 ---
 
@@ -123,7 +123,7 @@ Ordered by `created_at` descending.
 
 ### `DELETE /api/v1/folders/{folder_id}/`
 
-Unassigns all QR codes in the folder (`folder_id` becomes `null`; QR codes are preserved) and deletes the folder.
+Deletes the folder and cascades deletion to all QR codes inside it (and their scan history). Root QR codes (`folder_id: null`) are unaffected.
 
 **Responses:**
 - `204 No Content`

@@ -13,8 +13,11 @@ All QR code endpoints require authentication (`401 UNAUTHORIZED` when unauthenti
 | `POST` | `/api/v1/qrs/` | `201` | Create a dynamic QR code. |
 | `GET` | `/api/v1/qrs/` | `200` | List QR codes with total scan counts. |
 | `GET` | `/api/v1/qrs/{qr_id}/` | `200` | Retrieve a single QR code's metadata. |
-| `PATCH` | `/api/v1/qrs/{qr_id}/` | `200` | Update destination URL or folder assignment. |
+| `PATCH` | `/api/v1/qrs/{qr_id}/` | `200` | Update QR code name or destination URL. |
 | `DELETE` | `/api/v1/qrs/{qr_id}/` | `204` | Delete a QR code and its scan history. |
+| `POST` | `/api/v1/qrs/bulk-delete/` | `200` | Delete multiple QR codes atomically. |
+| `PATCH` | `/api/v1/qrs/move/{qr_id}/` | `200` | Move a QR code to a folder or root. |
+| `PATCH` | `/api/v1/qrs/bulk-move/` | `200` | Move multiple QR codes to a folder or root. |
 
 ---
 
@@ -26,6 +29,7 @@ All QR code endpoints require authentication (`401 UNAUTHORIZED` when unauthenti
 
 ```json
 {
+  "name": "Events QR",
   "destination": "https://inovuslabs.org/events",
   "folder_id": "550e8400-e29b-41d4-a716-446655440000"
 }
@@ -33,6 +37,7 @@ All QR code endpoints require authentication (`401 UNAUTHORIZED` when unauthenti
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
+| `name` | `string` | Yes | QR code display name (trimmed; unique per user per folder, including root). |
 | `destination` | `HttpUrl` | Yes | Valid `http://` or `https://` URL. |
 | `folder_id` | `UUID \| null` | No | Optional folder owned by the user (defaults to `null`). |
 
@@ -41,6 +46,7 @@ All QR code endpoints require authentication (`401 UNAUTHORIZED` when unauthenti
 ```json
 {
   "id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+  "name": "Events QR",
   "folder_id": "550e8400-e29b-41d4-a716-446655440000",
   "slug": "aB3xK9mQ",
   "destination": "https://inovuslabs.org/events",
@@ -52,7 +58,8 @@ All QR code endpoints require authentication (`401 UNAUTHORIZED` when unauthenti
 
 **Error Responses:**
 - `404 NOT_FOUND` — `folder_id` does not exist or belongs to another user.
-- `422 VALIDATION_ERROR` — Invalid destination URL or UUID.
+- `409 CONFLICT` — QR code with this name already exists in this folder (or root).
+- `422 VALIDATION_ERROR` — Empty/whitespace-only `name`, invalid destination URL, or invalid UUID.
 
 ---
 
@@ -65,6 +72,7 @@ All QR code endpoints require authentication (`401 UNAUTHORIZED` when unauthenti
 | `page` | `integer` | `1` | `>= 1` |
 | `page_size` | `integer` | `10` | `1–100` |
 | `folder_id` | `UUID \| null` | `null` | Optional filter by folder ID. |
+| `root_only` | `boolean` | `false` | When `true`, returns only unfiled/root QR codes (`folder_id: null`). Cannot be combined with `folder_id` (`422`). |
 
 Ordered by `created_at` descending. Each item includes `total_scans` (all-time scan count).
 
@@ -75,6 +83,7 @@ Ordered by `created_at` descending. Each item includes `total_scans` (all-time s
   "items": [
     {
       "id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+      "name": "Events QR",
       "folder_id": null,
       "slug": "aB3xK9mQ",
       "destination": "https://inovuslabs.org/events",
@@ -112,19 +121,20 @@ Returns QR code metadata (without `total_scans`; use [ANALYTICS.md](ANALYTICS.md
 
 ```json
 {
-  "destination": "https://inovuslabs.org/new-target",
-  "folder_id": null
+  "name": "Updated Events QR",
+  "destination": "https://inovuslabs.org/new-target"
 }
 ```
 
-- Both fields are optional.
-- Omitting `folder_id` preserves the existing folder; passing `"folder_id": null` unassigns the QR code from its folder.
+- Both fields are optional; omitting both (`{}`) returns the unchanged QR code.
+- `name` is trimmed; passing `null`, `""`, or whitespace-only returns `422 VALIDATION_ERROR`.
 - Passing `"destination": null` is rejected with `422 VALIDATION_ERROR`.
 
 **Responses:**
 - `200 OK` — Updated QR code object (`total_scans` omitted).
-- `404 NOT_FOUND` — QR code or non-null `folder_id` does not exist or belongs to another user.
-- `422 VALIDATION_ERROR` — Invalid or explicit `null` `destination`.
+- `404 NOT_FOUND` — QR code does not exist or belongs to another user.
+- `409 CONFLICT` — QR code with this name already exists in this folder (or root).
+- `422 VALIDATION_ERROR` — Invalid, empty/whitespace-only `name`, or explicit `null` `name`/`destination`.
 
 ---
 
@@ -137,3 +147,79 @@ Deletes the QR code and cascades its `qr_scans` records.
 **Responses:**
 - `204 No Content`
 - `404 NOT_FOUND` — QR code does not exist or belongs to another user.
+
+---
+
+## 6. Bulk Delete QR Codes
+
+### `POST /api/v1/qrs/bulk-delete/`
+
+Deletes `1–100` owned QR codes atomically (cascading their `qr_scans`). Duplicate IDs in `items` are deduplicated. If any ID does not exist or belongs to another user, nothing is deleted.
+
+**Request Body:**
+
+```json
+{
+  "items": [
+    "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+    "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed"
+  ]
+}
+```
+
+**Responses:**
+- `200 OK` — `{"deleted_count": 2}`
+- `404 NOT_FOUND` — One or more QR codes not found (or belong to another user).
+- `422 VALIDATION_ERROR` — Empty `items`, more than 100 items, or invalid UUID.
+
+---
+
+## 7. Move QR Code
+
+### `PATCH /api/v1/qrs/move/{qr_id}/`
+
+Moves a single QR code into a target folder or to root (`"folder_id": null`).
+
+**Request Body:**
+
+```json
+{
+  "folder_id": "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+- `folder_id` is **required** (pass `null` explicitly to move to root).
+
+**Responses:**
+- `200 OK` — Updated QR code object (`total_scans` omitted).
+- `404 NOT_FOUND` — QR code or non-null `folder_id` does not exist or belongs to another user.
+- `409 CONFLICT` — A QR code with this name already exists in the destination folder (or root).
+- `422 VALIDATION_ERROR` — Missing `folder_id` key or invalid UUID.
+
+---
+
+## 8. Bulk Move QR Codes
+
+### `PATCH /api/v1/qrs/bulk-move/`
+
+Moves `1–100` owned QR codes atomically into a target folder or to root (`"folder_id": null`). Duplicate IDs in `items` are deduplicated.
+
+**Request Body:**
+
+```json
+{
+  "items": [
+    "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+    "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed"
+  ],
+  "folder_id": null
+}
+```
+
+- `folder_id` is **required** (pass `null` explicitly to move to root).
+
+**Responses:**
+- `200 OK` — `{"moved_count": 2}`
+- `404 NOT_FOUND` — One or more QR codes or non-null `folder_id` not found (or belong to another user).
+- `409 CONFLICT` — One or more QR codes share a name that already exists in the destination (or collide with each other).
+- `422 VALIDATION_ERROR` — Empty `items`, more than 100 items, missing `folder_id` key, or invalid UUID.

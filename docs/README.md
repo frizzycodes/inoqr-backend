@@ -6,7 +6,7 @@ REST API for OAuth authentication, folder organization, dynamic QR code manageme
 
 - **API Prefix:** `/api/v1` (except the public resolver at `/r/{slug}/`)
 - **Trailing Slashes:** All endpoints include a trailing slash (`/`). Requests without one receive a `307 Temporary Redirect`.
-- **Authentication:** Protected endpoints require the `__Host-inoqr_session_id` `HttpOnly` cookie issued during OAuth callback. Send cross-origin browser requests with credentials (`credentials: "include"` / `withCredentials: true`).
+- **Authentication:** Protected endpoints require the `__Host-inoqr_session_id` `HttpOnly` cookie issued during OAuth callback (in `DEBUG=True` local dev, the `__Host-` prefix is stripped to `inoqr_session_id` with `SameSite=lax; Secure=false`). Send cross-origin browser requests with credentials (`credentials: "include"` / `withCredentials: true`).
 - **Timestamps:** All dates and timestamps are UTC (`ISO 8601`).
 - **Pagination:** List endpoints accept `page` (default `1`, min `1`) and `page_size` (default `10`, range `1–100`) and return:
 
@@ -48,8 +48,9 @@ All JSON error responses share this structure:
 | HTTP Status | `error.code` | Typical Cause |
 |-------------|--------------|---------------|
 | `401` | `UNAUTHORIZED` | Missing, invalid, or expired session cookie. |
+| `403` | `HTTP_ERROR` | Cross-site origin/referer rejected by CSRF guard on auth mutations. |
 | `404` | `NOT_FOUND` | Resource or route does not exist (or belongs to another user). |
 | `405` | `METHOD_NOT_ALLOWED` | Unsupported HTTP method for the route. |
-| `409` | `CONFLICT` | Unique constraint conflict (e.g., duplicate folder name). |
+| `409` | `CONFLICT` | Unique constraint conflict (e.g., duplicate folder or QR code name). |
 | `422` | `VALIDATION_ERROR` | Invalid query/body payload; `error.details` contains field messages. |
 | `500` | `INTERNAL_SERVER_ERROR` | Unhandled server exception. |
