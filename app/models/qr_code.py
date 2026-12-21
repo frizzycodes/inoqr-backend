@@ -4,7 +4,6 @@ from sqlalchemy import (
     CheckConstraint,
     ForeignKeyConstraint,
     Index,
-    UniqueConstraint,
 )
 from app.models.base import Base
 from sqlalchemy.dialects.postgresql import UUID, TEXT, TIMESTAMP, VARCHAR
@@ -43,11 +42,12 @@ class QrCode(Base):
             ondelete="CASCADE",
             name="fk_user_folder_link",
         ),
-        UniqueConstraint(
+        Index(
+            "uq_qr_user_folder_name_lower",
             "user_id",
             "folder_id",
-            "name",
-            name="uq_qr_user_folder_name",
+            func.lower(name),
+            unique=True,
             postgresql_nulls_not_distinct=True,
         ),
         Index("idx_qr_codes_user_id_created_at", "user_id", "created_at"),

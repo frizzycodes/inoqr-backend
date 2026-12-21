@@ -1,4 +1,4 @@
-from sqlalchemy import func, ForeignKey, CheckConstraint, UniqueConstraint
+from sqlalchemy import func, ForeignKey, CheckConstraint, UniqueConstraint, Index
 from app.models.base import Base
 from sqlalchemy.dialects.postgresql import UUID, TEXT, TIMESTAMP
 from datetime import datetime
@@ -28,7 +28,8 @@ class Folder(Base):
     __table_args__ = (
         CheckConstraint("updated_at >= created_at", name="chk_folder_update_create"),
         UniqueConstraint("id", "user_id", name="uq_folder_user"),
-        UniqueConstraint("user_id", "name", name="uq_user_folder_name"),
+        Index("uq_user_folder_name_lower", "user_id", func.lower(name), unique=True),
+        Index("idx_folders_user_id_created_at", "user_id", "created_at"),
     )
 
     user: Mapped["User"] = relationship("User", back_populates="folders")  # Many to One
