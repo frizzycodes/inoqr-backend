@@ -27,7 +27,7 @@ def generate_qr_slug(length: int = 8) -> str:
 def qr_code_to_response(qr_code: QrCode) -> QrCodeResponse:
     """Convert a QR code model into its response schema."""
     response = QrCodeResponse.model_validate(qr_code)
-    response.resolver_url = f"{config.API_BASE_URL}/r/{qr_code.slug}/"
+    response.resolver_url = f"{config.API_BASE_URL.rstrip("/")}/r/{qr_code.slug}/"
     return response
 
 
@@ -56,9 +56,10 @@ async def ensure_folder_owned(
 
 async def create_qr_code(
     db: AsyncSession,
-    user_id,
+    name: str,
+    user_id: UUID,
     destination: str,
-    folder_id=None,
+    folder_id: UUID | None = None,
 ) -> QrCode:
     """Create a new QR code for a user."""
 
@@ -73,6 +74,7 @@ async def create_qr_code(
             break
 
     qr_code = QrCode(
+        name=name,
         user_id=user_id,
         folder_id=folder_id,
         slug=slug,
@@ -81,14 +83,25 @@ async def create_qr_code(
     try:
         db.add(qr_code)
         await db.commit()
-    except IntegrityError:
-        logger.exception("Integrity error, QR Code already exists")
+    except IntegrityError as exc:
         await db.rollback()
+        orig = getattr(exc, "orig", None)
+        constraint = getattr(orig, "constraint_name", None)
+        if constraint == "uq_qr_user_folder_name":
+            logger.exception("Integrity error, QR code with this name already exists")
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": ErrorCode.CONFLICT,
+                    "message": "QR code with this name already exists",
+                },
+            )
+        logger.exception("Integrity error while creating QR code")
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
                 "code": ErrorCode.CONFLICT,
-                "message": "QR Code already exists",
+                "message": "QR code could not be created due to a conflict",
             },
         )
 

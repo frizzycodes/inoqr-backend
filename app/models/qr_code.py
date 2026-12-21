@@ -1,4 +1,11 @@
-from sqlalchemy import func, ForeignKey, CheckConstraint, ForeignKeyConstraint, Index
+from sqlalchemy import (
+    func,
+    ForeignKey,
+    CheckConstraint,
+    ForeignKeyConstraint,
+    Index,
+    UniqueConstraint,
+)
 from app.models.base import Base
 from sqlalchemy.dialects.postgresql import UUID, TEXT, TIMESTAMP, VARCHAR
 from datetime import datetime
@@ -11,6 +18,7 @@ class QrCode(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID, primary_key=True, server_default=func.gen_random_uuid()
     )
+    name: Mapped[str] = mapped_column(TEXT, nullable=False)
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
@@ -32,14 +40,18 @@ class QrCode(Base):
         ForeignKeyConstraint(
             ("folder_id", "user_id"),
             ("folders.id", "folders.user_id"),
+            ondelete="CASCADE",
             name="fk_user_folder_link",
+        ),
+        UniqueConstraint(
+            "user_id",
+            "folder_id",
+            "name",
+            name="uq_qr_user_folder_name",
+            postgresql_nulls_not_distinct=True,
         ),
         Index("idx_qr_codes_user_id_created_at", "user_id", "created_at"),
         Index("idx_qr_codes_folder_id", "folder_id"),
-        # Alembic Migrations will add this constraint because in SqlAlchemy ForeignKeyConstraint with duplicate source column references are not supported.
-        # ForeignKeyConstraint(
-        #    ("folder_id"), ("folders.id"), ondelete="SET NULL", name="fk_qr_folder_link"
-        # )
     )
     user: Mapped["User"] = relationship(
         "User", back_populates="qrcodes", overlaps="qrcodes"
