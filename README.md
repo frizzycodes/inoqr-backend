@@ -36,7 +36,7 @@ Full endpoint references, request/response schemas, cookie auth rules, and error
 docker compose up --build
 ```
 
-Or run **locally with Python**:
+Or run **locally with Python** (requires **PostgreSQL 15+** for `UNIQUE NULLS NOT DISTINCT`):
 
 ```bash
 python -m venv venv
@@ -47,6 +47,12 @@ uvicorn main:app --reload
 ```
 
 Verify the server is up at `GET http://127.0.0.1:8000/health/`.
+
+In production, schedule periodic cleanup of expired sessions:
+
+```bash
+python -m app.tasks.cleanup_sessions
+```
 
 ## Contributors
 
