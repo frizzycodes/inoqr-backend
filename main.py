@@ -55,6 +55,7 @@ if config.DEBUG:
             "defaultModelsExpandDepth": 1,
             "syntaxHighlight": {"theme": "obsidian"},
             "persistAuthorization": True,
+            "withCredentials": True,
             "filter": True,
             "displayRequestDuration": True,
         },
