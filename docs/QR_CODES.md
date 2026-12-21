@@ -2,7 +2,7 @@
 
 **Base Path:** `/api/v1/qrs`
 
-All QR code endpoints require authentication (`401 UNAUTHORIZED` when unauthenticated) and scope access strictly to the authenticated user's resources.
+All QR code endpoints require authentication (`401 UNAUTHORIZED` when unauthenticated) and scope access strictly to the authenticated user's resources. Mutating endpoints (`POST`, `PATCH`, `DELETE`) enforce the CSRF origin check (`403 FORBIDDEN` on mismatched `Origin`/`Referer`).
 
 ---
 
@@ -37,7 +37,7 @@ All QR code endpoints require authentication (`401 UNAUTHORIZED` when unauthenti
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `name` | `string` | Yes | QR code display name (trimmed; unique per user per folder, including root). |
+| `name` | `string` | Yes | QR code display name (`1–100` chars, trimmed; unique per user per folder including root, case-insensitive). |
 | `destination` | `HttpUrl` | Yes | Valid `http://` or `https://` URL. |
 | `folder_id` | `UUID \| null` | No | Optional folder owned by the user (defaults to `null`). |
 
@@ -58,8 +58,8 @@ All QR code endpoints require authentication (`401 UNAUTHORIZED` when unauthenti
 
 **Error Responses:**
 - `404 NOT_FOUND` — `folder_id` does not exist or belongs to another user.
-- `409 CONFLICT` — QR code with this name already exists in this folder (or root).
-- `422 VALIDATION_ERROR` — Empty/whitespace-only `name`, invalid destination URL, or invalid UUID.
+- `409 CONFLICT` — QR code with this name already exists in this folder or root (case-insensitive).
+- `422 VALIDATION_ERROR` — Empty/whitespace-only `name`, `name` exceeding 100 characters, invalid destination URL, or invalid UUID.
 
 ---
 
@@ -73,8 +73,13 @@ All QR code endpoints require authentication (`401 UNAUTHORIZED` when unauthenti
 | `page_size` | `integer` | `10` | `1–100` |
 | `folder_id` | `UUID \| null` | `null` | Optional filter by folder ID. |
 | `root_only` | `boolean` | `false` | When `true`, returns only unfiled/root QR codes (`folder_id: null`). Cannot be combined with `folder_id` (`422`). |
+| `search` | `string \| null` | `null` | Optional case-insensitive substring match against `name`, `slug`, or `destination` (max 100 chars). |
 
 Ordered by `created_at` descending. Each item includes `total_scans` (all-time scan count).
+
+**Error Responses:**
+- `404 NOT_FOUND` — `folder_id` does not exist or belongs to another user.
+- `422 VALIDATION_ERROR` — Both `folder_id` and `root_only=true` supplied, or invalid query parameters.
 
 **Response (`200 OK`):**
 
@@ -127,14 +132,14 @@ Returns QR code metadata (without `total_scans`; use [ANALYTICS.md](ANALYTICS.md
 ```
 
 - Both fields are optional; omitting both (`{}`) returns the unchanged QR code.
-- `name` is trimmed; passing `null`, `""`, or whitespace-only returns `422 VALIDATION_ERROR`.
+- `name` is trimmed (`1–100` chars); passing `null`, `""`, whitespace-only, or >100 characters returns `422 VALIDATION_ERROR`.
 - Passing `"destination": null` is rejected with `422 VALIDATION_ERROR`.
 
 **Responses:**
 - `200 OK` — Updated QR code object (`total_scans` omitted).
 - `404 NOT_FOUND` — QR code does not exist or belongs to another user.
-- `409 CONFLICT` — QR code with this name already exists in this folder (or root).
-- `422 VALIDATION_ERROR` — Invalid, empty/whitespace-only `name`, or explicit `null` `name`/`destination`.
+- `409 CONFLICT` — QR code with this name already exists in this folder or root (case-insensitive).
+- `422 VALIDATION_ERROR` — Invalid, empty/whitespace-only, or >100-char `name`, or explicit `null` `name`/`destination`.
 
 ---
 
@@ -193,7 +198,7 @@ Moves a single QR code into a target folder or to root (`"folder_id": null`).
 **Responses:**
 - `200 OK` — Updated QR code object (`total_scans` omitted).
 - `404 NOT_FOUND` — QR code or non-null `folder_id` does not exist or belongs to another user.
-- `409 CONFLICT` — A QR code with this name already exists in the destination folder (or root).
+- `409 CONFLICT` — A QR code with this name already exists in the destination folder or root (case-insensitive).
 - `422 VALIDATION_ERROR` — Missing `folder_id` key or invalid UUID.
 
 ---
@@ -221,5 +226,5 @@ Moves `1–100` owned QR codes atomically into a target folder or to root (`"fol
 **Responses:**
 - `200 OK` — `{"moved_count": 2}`
 - `404 NOT_FOUND` — One or more QR codes or non-null `folder_id` not found (or belong to another user).
-- `409 CONFLICT` — One or more QR codes share a name that already exists in the destination (or collide with each other).
+- `409 CONFLICT` — One or more QR codes share a name that already exists in the destination or collide with each other (case-insensitive).
 - `422 VALIDATION_ERROR` — Empty `items`, more than 100 items, missing `folder_id` key, or invalid UUID.

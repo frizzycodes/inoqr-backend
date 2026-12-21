@@ -30,7 +30,7 @@ InoQR authenticates users via OAuth 2.0 (Google OIDC and GitHub) with PKCE (`S25
 | `return_to` | `string` | `"/"` | Relative frontend path stored in the temporary OAuth cookie. Must start with `/` and not `//`; invalid values silently fall back to `"/"`. |
 
 - **Google:** Requests scopes `openid email profile` with PKCE (`S256`).
-- **GitHub:** Requests scope `user:email` with PKCE (`S256`) and `prompt=select_account`.
+- **GitHub:** Requests scope `user:email` with PKCE (`S256`).
 - **Response:** `302 Found` redirecting to the provider authorization URL.
 
 ---
@@ -42,12 +42,12 @@ InoQR authenticates users via OAuth 2.0 (Google OIDC and GitHub) with PKCE (`S25
 
 Exchanges the provider authorization `code` (verifying `state` and PKCE), provisions or looks up the user, creates a 7-day session, and redirects to the frontend.
 
-- **GitHub email rule:** Requires a primary verified email from `GET /user/emails`; otherwise fails authentication. If `name` is blank on GitHub, it falls back to `login`.
+- **GitHub email rule:** Requires a primary verified email from `GET /user/emails`; otherwise fails authentication. If `name` is blank on GitHub, it falls back to `login` (and then `"InoQR User"`). On Google, blank `name` falls back to `"InoQR User"`.
 - **Success Response:** `302 Found` to `{FRONTEND_URL}{return_to}` with cookie:
   - Name: `__Host-inoqr_session_id` (`inoqr_session_id` when `DEBUG=True`)
   - Flags: `HttpOnly; Secure; SameSite=none; Path=/; Max-Age=604800` (when `DEBUG=True`: `HttpOnly; SameSite=lax; Path=/; Max-Age=604800`)
 - **Failure Redirects (`302 Found`):**
-  - `{FRONTEND_URL}/?error=authentication_failed` — State mismatch, OAuth error, or missing primary verified GitHub email.
+  - `{FRONTEND_URL}/?error=authentication_failed` — State mismatch, OAuth error, database integrity conflict, or missing primary verified GitHub email.
   - `{FRONTEND_URL}/?error=server_error` — Provider API HTTP error, database failure, or unexpected server error.
 
 ---
@@ -82,7 +82,7 @@ Exchanges the provider authorization `code` (verifying `state` and PKCE), provis
 
 ### `POST /api/v1/auth/logout/`
 
-**Auth:** Reads `__Host-inoqr_session_id` if present (idempotent if missing or already expired).
+**Auth:** Reads `__Host-inoqr_session_id` if present (idempotent if missing or already expired). Protected by CSRF origin check (`403 FORBIDDEN` on mismatched `Origin`/`Referer`).
 
 Deletes the matching session record, clears the session cookie (`Max-Age=0; Path=/; HttpOnly`, matching the active `Secure`/`SameSite` flags), and responds with `200 OK`:
 
@@ -98,7 +98,7 @@ Deletes the matching session record, clears the session cookie (`Max-Age=0; Path
 
 ### `DELETE /api/v1/auth/account/`
 
-**Auth:** Required (`401 UNAUTHORIZED` JSON error if unauthenticated).
+**Auth:** Required (`401 UNAUTHORIZED` JSON error if unauthenticated). Protected by CSRF origin check (`403 FORBIDDEN` on mismatched `Origin`/`Referer`).
 
 Permanently deletes the user (cascading all sessions, folders, QR codes, and scan records), clears the session cookie, and responds with `200 OK`:
 

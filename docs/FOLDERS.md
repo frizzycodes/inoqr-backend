@@ -2,7 +2,7 @@
 
 **Base Path:** `/api/v1/folders`
 
-All folder endpoints require authentication (`401 UNAUTHORIZED` when unauthenticated) and scope access strictly to the authenticated user's folders.
+All folder endpoints require authentication (`401 UNAUTHORIZED` when unauthenticated) and scope access strictly to the authenticated user's folders. Mutating endpoints (`POST`, `PATCH`, `DELETE`) enforce the CSRF origin check (`403 FORBIDDEN` on mismatched `Origin`/`Referer`).
 
 ---
 
@@ -25,10 +25,15 @@ All folder endpoints require authentication (`401 UNAUTHORIZED` when unauthentic
   "id": "550e8400-e29b-41d4-a716-446655440000",
   "user_id": "123e4567-e89b-12d3-a456-426614174000",
   "name": "Marketing",
+  "qr_count": 3,
+  "total_scans": 42,
   "created_at": "2026-12-14T10:00:00Z",
   "updated_at": "2026-12-14T10:00:00Z"
 }
 ```
+
+- `qr_count` is the number of QR codes in the folder.
+- `total_scans` is the all-time scan count across all QR codes in the folder.
 
 ---
 
@@ -45,12 +50,13 @@ All folder endpoints require authentication (`401 UNAUTHORIZED` when unauthentic
 ```
 
 - Leading/trailing whitespace is trimmed.
-- Folder names are unique per user.
+- Name must be `1–100` characters.
+- Folder names are unique per user (case-insensitive).
 
 **Responses:**
-- `201 Created` — Folder object.
-- `409 CONFLICT` — Folder with the same name already exists for this user.
-- `422 VALIDATION_ERROR` — Name is missing, empty, or whitespace-only.
+- `201 Created` — Folder object (`qr_count: 0`, `total_scans: 0`).
+- `409 CONFLICT` — Folder with the same name already exists for this user (case-insensitive).
+- `422 VALIDATION_ERROR` — Name is missing, empty, whitespace-only, or exceeds 100 characters.
 
 ---
 
@@ -74,6 +80,8 @@ Ordered by `created_at` descending.
       "id": "550e8400-e29b-41d4-a716-446655440000",
       "user_id": "123e4567-e89b-12d3-a456-426614174000",
       "name": "Marketing",
+      "qr_count": 3,
+      "total_scans": 42,
       "created_at": "2026-12-14T10:00:00Z",
       "updated_at": "2026-12-14T10:00:00Z"
     }
@@ -109,12 +117,12 @@ Ordered by `created_at` descending.
 ```
 
 - `name` is optional; omitting it (`{}`) returns the unchanged folder.
-- Passing `null`, `""`, or whitespace-only returns `422 VALIDATION_ERROR`.
+- Passing `null`, `""`, whitespace-only, or a string exceeding 100 characters returns `422 VALIDATION_ERROR`.
 
 **Responses:**
 - `200 OK` — Updated folder object (`updated_at` refreshed on rename).
 - `404 NOT_FOUND` — Folder does not exist or belongs to another user.
-- `409 CONFLICT` — Another folder owned by this user already uses that name.
+- `409 CONFLICT` — Another folder owned by this user already uses that name (case-insensitive).
 - `422 VALIDATION_ERROR` — Invalid `name`.
 
 ---

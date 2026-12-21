@@ -48,7 +48,7 @@ All JSON error responses share this structure:
 | HTTP Status | `error.code` | Typical Cause |
 |-------------|--------------|---------------|
 | `401` | `UNAUTHORIZED` | Missing, invalid, or expired session cookie. |
-| `403` | `HTTP_ERROR` | Cross-site origin/referer rejected by CSRF guard on auth mutations. |
+| `403` | `FORBIDDEN` | Cross-site origin/referer rejected by CSRF guard on state-changing auth, folder, or QR mutations. |
 | `404` | `NOT_FOUND` | Resource or route does not exist (or belongs to another user). |
 | `405` | `METHOD_NOT_ALLOWED` | Unsupported HTTP method for the route. |
 | `409` | `CONFLICT` | Unique constraint conflict (e.g., duplicate folder or QR code name). |
