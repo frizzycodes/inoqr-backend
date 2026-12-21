@@ -12,12 +12,12 @@ async def get_or_create_user(
     profile: dict, provider: AuthProvider, db: AsyncSession
 ) -> User:
     if provider == AuthProvider.google:
-        name = profile.get("name") or "Steve"
+        name = profile.get("name") or "InoQR User"
         provider_user_id = profile["sub"]
         email = profile["email"]
         image_url = profile.get("picture") or None
     elif provider == AuthProvider.github:
-        name = profile.get("name") or profile.get("login") or "Alex"
+        name = profile.get("name") or profile.get("login") or "InoQR User"
         provider_user_id = str(profile["id"])
         email = profile["email"]
         image_url = profile.get("avatar_url") or None
