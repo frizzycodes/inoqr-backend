@@ -1,8 +1,12 @@
-from fastapi import APIRouter, Request, Depends, Query, Cookie
+from fastapi import APIRouter, Request, Depends, Query, Response
 from authlib.integrations.base_client.errors import MismatchingStateError, OAuthError
 from app.config import config
 from app.auth.oauth import oauth
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import (
+    get_current_user,
+    session_cookie_scheme,
+    verify_csrf_origin,
+)
 from app.schemas.user import UserResponse
 from app.schemas.error import ErrorResponse
 from app.models.user import User
@@ -23,7 +27,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
 
 
-@router.get("/login/google/", status_code=302)
+@router.get("/login/google/", status_code=302, description=(
+        "Redirects to Google OAuth.\n\n"
+        "# [Open Google Login](/api/v1/auth/login/google/?return_to=/docs/)\n\n"
+        "(don't use **Execute** — browsers block cross-origin `fetch()` redirects)."
+    ),)
 async def login_with_google(request: Request, return_to: str = Query("/")):
     request.session["return_to"] = validate_return_to(return_to)
     redirect_uri = request.url_for("google_auth_callback")
@@ -53,18 +61,22 @@ async def google_auth_callback(request: Request, db: AsyncSession = Depends(get_
 
     redirect = redirect_to_frontend(request.session.pop("return_to", "/"))
     redirect.set_cookie(
-        key=config.SESSION_COOKIE_NAME,
+        key=config.session_cookie_name,
         value=session_token,
-        secure=True,
+        secure=config.session_cookie_secure,
         httponly=True,
         path="/",
-        samesite="none",
+        samesite=config.session_cookie_samesite,
         max_age=604800,
     )
     return redirect
 
 
-@router.get("/login/github/", status_code=302)
+@router.get("/login/github/", status_code=302, description=(
+        "Redirects to GitHub OAuth.\n\n"
+        "# [Open GitHub Login](/api/v1/auth/login/github/?return_to=/docs/) \n\n"
+        "(don't use **Execute** — browsers block cross-origin `fetch()` redirects)."
+    ),)
 async def login_with_github(request: Request, return_to: str = Query("/")):
     request.session["return_to"] = validate_return_to(return_to)
     redirect_uri = request.url_for("github_auth_callback")
@@ -111,12 +123,12 @@ async def github_auth_callback(request: Request, db: AsyncSession = Depends(get_
 
     redirect = redirect_to_frontend(request.session.pop("return_to", "/"))
     redirect.set_cookie(
-        key=config.SESSION_COOKIE_NAME,
+        key=config.session_cookie_name,
         value=session_token,
-        secure=True,
+        secure=config.session_cookie_secure,
         httponly=True,
         path="/",
-        samesite="none",
+        samesite=config.session_cookie_samesite,
         max_age=604800,
     )
     return redirect
@@ -134,37 +146,46 @@ async def get_me(current_user: User = Depends(get_current_user)):
     return current_user
 
 
-@router.post("/logout/", status_code=303)
+@router.post(
+    "/logout/",
+    status_code=200,
+    dependencies=[Depends(verify_csrf_origin)],
+)
 async def logout(
+    response: Response,
     db: AsyncSession = Depends(get_db),
-    session_token: str | None = Cookie(default=None, alias=config.SESSION_COOKIE_NAME),
+    session_token: str | None = Depends(session_cookie_scheme),
 ):
     if session_token is not None:
         await discard_session(session_token, db)
         await db.commit()
-    redirect = redirect_to_frontend("/", status_code=303)
-    redirect.delete_cookie(
-        key=config.SESSION_COOKIE_NAME,
+    response.delete_cookie(
+        key=config.session_cookie_name,
         path="/",
-        secure=True,
+        secure=config.session_cookie_secure,
         httponly=True,
-        samesite="none",
+        samesite=config.session_cookie_samesite,
     )
-    return redirect
+    return {"message": "Logged out successfully"}
 
 
-@router.delete("/account/", status_code=303)
+@router.delete(
+    "/account/",
+    status_code=200,
+    dependencies=[Depends(verify_csrf_origin)],
+)
 async def delete_account(
-    current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
     await delete_user(current_user, db)
     await db.commit()
-    redirect = redirect_to_frontend("/", status_code=303)
-    redirect.delete_cookie(
-        key=config.SESSION_COOKIE_NAME,
+    response.delete_cookie(
+        key=config.session_cookie_name,
         path="/",
-        secure=True,
+        secure=config.session_cookie_secure,
         httponly=True,
-        samesite="none",
+        samesite=config.session_cookie_samesite,
     )
-    return redirect
+    return {"message": "Account deleted successfully"}

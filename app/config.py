@@ -13,11 +13,26 @@ class Settings(BaseSettings):
 
     # Auth & OAuth
     SECRET_KEY: str
-    SESSION_COOKIE_NAME: str = "__Host-inoqr_session_id"
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
     GITHUB_CLIENT_ID: str = ""
     GITHUB_CLIENT_SECRET: str = ""
+    SESSION_COOKIE_NAME: str = "__Host-inoqr_session_id"
+
+    @property
+    def session_cookie_name(self) -> str:
+        # __Host- requires Secure=True; strip it only for local HTTP dev
+        if self.DEBUG and self.SESSION_COOKIE_NAME.startswith("__Host-"):
+            return self.SESSION_COOKIE_NAME.removeprefix("__Host-")
+        return self.SESSION_COOKIE_NAME
+
+    @property
+    def session_cookie_secure(self) -> bool:
+        return not self.DEBUG
+
+    @property
+    def session_cookie_samesite(self) -> str:
+        return "lax" if self.DEBUG else "none"
 
     # Frontend & App
     FRONTEND_URL: str = "http://127.0.0.1:8000"
