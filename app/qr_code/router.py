@@ -76,37 +76,6 @@ async def create_qr(
 
 
 @router.get(
-    "/{qr_id}/",
-    response_model=QrCodeResponse,
-    response_model_exclude={"total_scans"},
-)
-async def get_qr_code(
-    qr_id: UUID,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    result = await db.execute(
-        select(QrCode).where(
-            QrCode.id == qr_id,
-            QrCode.user_id == current_user.id,
-        )
-    )
-
-    qr_code = result.scalar_one_or_none()
-
-    if qr_code is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={
-                "code": ErrorCode.NOT_FOUND,
-                "message": "QR code not found",
-            },
-        )
-
-    return qr_code_to_response(qr_code)
-
-
-@router.get(
     "/",
     response_model=QrCodeListResponse,
 )
@@ -185,6 +154,190 @@ async def list_qr_codes(
         "page": page,
         "page_size": page_size,
     }
+
+
+@router.post(
+    "/bulk-delete/",
+    status_code=status.HTTP_200_OK,
+    response_model=DeleteQrListResponse,
+    dependencies=[Depends(verify_csrf_origin)],
+)
+async def delete_qr_codes(
+    data: DeleteQrList,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    unique_ids = set(data.items)
+
+    count_result = await db.execute(
+        select(func.count())
+        .select_from(QrCode)
+        .where(
+            QrCode.id.in_(unique_ids),
+            QrCode.user_id == current_user.id,
+        )
+    )
+    found_count = count_result.scalar_one()
+
+    if found_count != len(unique_ids):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": ErrorCode.NOT_FOUND,
+                "message": "One or more QR codes not found",
+            },
+        )
+
+    stmt = delete(QrCode).where(
+        QrCode.id.in_(unique_ids),
+        QrCode.user_id == current_user.id,
+    )
+    delete_result = await db.execute(stmt)
+    await db.commit()
+    return {"deleted_count": delete_result.rowcount}
+
+
+@router.patch(
+    "/bulk-move/",
+    status_code=status.HTTP_200_OK,
+    response_model=MoveQrListResponse,
+    dependencies=[Depends(verify_csrf_origin)],
+)
+async def move_qr_codes(
+    data: MoveQrList,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if data.folder_id is not None:
+        await ensure_folder_owned(db, data.folder_id, current_user.id)
+
+    unique_ids = set(data.items)
+
+    count_result = await db.execute(
+        select(func.count())
+        .select_from(QrCode)
+        .where(
+            QrCode.id.in_(unique_ids),
+            QrCode.user_id == current_user.id,
+        )
+    )
+    found_count = count_result.scalar_one()
+
+    if found_count != len(unique_ids):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": ErrorCode.NOT_FOUND,
+                "message": "One or more QR codes not found",
+            },
+        )
+
+    stmt = (
+        update(QrCode)
+        .where(
+            QrCode.id.in_(unique_ids),
+            QrCode.user_id == current_user.id,
+        )
+        .values(folder_id=data.folder_id)
+    )
+    try:
+        move_result = await db.execute(stmt)
+        await db.commit()
+    except IntegrityError:
+        logger.exception(
+            "Integrity error, QR code with this name already exists in the folder"
+        )
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": ErrorCode.CONFLICT,
+                "message": "One or more QR codes with the same name already exist in the destination",
+            },
+        )
+
+    return {"moved_count": move_result.rowcount}
+
+
+@router.patch(
+    "/move/{qr_id}/",
+    response_model=QrCodeResponse,
+    response_model_exclude={"total_scans"},
+    dependencies=[Depends(verify_csrf_origin)],
+)
+async def move_qr_code(
+    qr_id: UUID,
+    data: MoveQr,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if data.folder_id is not None:
+        await ensure_folder_owned(db, data.folder_id, current_user.id)
+
+    result = await db.execute(
+        select(QrCode).where(
+            QrCode.id == qr_id,
+            QrCode.user_id == current_user.id,
+        )
+    )
+    qr_code = result.scalar_one_or_none()
+    if qr_code is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": ErrorCode.NOT_FOUND,
+                "message": "QR code not found",
+            },
+        )
+    qr_code.folder_id = data.folder_id
+    try:
+        await db.commit()
+        await db.refresh(qr_code)
+    except IntegrityError:
+        logger.exception(
+            "Integrity error, QR code with this name already exists in the folder"
+        )
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": ErrorCode.CONFLICT,
+                "message": "QR code with this name already exists in the folder",
+            },
+        )
+
+    return qr_code_to_response(qr_code)
+
+
+@router.get(
+    "/{qr_id}/",
+    response_model=QrCodeResponse,
+    response_model_exclude={"total_scans"},
+)
+async def get_qr_code(
+    qr_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(QrCode).where(
+            QrCode.id == qr_id,
+            QrCode.user_id == current_user.id,
+        )
+    )
+
+    qr_code = result.scalar_one_or_none()
+
+    if qr_code is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": ErrorCode.NOT_FOUND,
+                "message": "QR code not found",
+            },
+        )
+
+    return qr_code_to_response(qr_code)
 
 
 @router.patch(
@@ -296,157 +449,3 @@ async def delete_qr_code(
 
     await db.delete(qr_code)
     await db.commit()
-
-
-@router.post(
-    "/bulk-delete/",
-    status_code=status.HTTP_200_OK,
-    response_model=DeleteQrListResponse,
-    dependencies=[Depends(verify_csrf_origin)],
-)
-async def delete_qr_codes(
-    data: DeleteQrList,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    unique_ids = set(data.items)
-
-    count_result = await db.execute(
-        select(func.count())
-        .select_from(QrCode)
-        .where(
-            QrCode.id.in_(unique_ids),
-            QrCode.user_id == current_user.id,
-        )
-    )
-    found_count = count_result.scalar_one()
-
-    if found_count != len(unique_ids):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={
-                "code": ErrorCode.NOT_FOUND,
-                "message": "One or more QR codes not found",
-            },
-        )
-
-    stmt = delete(QrCode).where(
-        QrCode.id.in_(unique_ids),
-        QrCode.user_id == current_user.id,
-    )
-    delete_result = await db.execute(stmt)
-    await db.commit()
-    return {"deleted_count": delete_result.rowcount}
-
-
-@router.patch(
-    "/move/{qr_id}/",
-    response_model=QrCodeResponse,
-    response_model_exclude={"total_scans"},
-    dependencies=[Depends(verify_csrf_origin)],
-)
-async def move_qr_code(
-    qr_id: UUID,
-    data: MoveQr,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-
-    if data.folder_id is not None:
-        await ensure_folder_owned(db, data.folder_id, current_user.id)
-
-    result = await db.execute(
-        select(QrCode).where(
-            QrCode.id == qr_id,
-            QrCode.user_id == current_user.id,
-        )
-    )
-    qr_code = result.scalar_one_or_none()
-    if qr_code is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={
-                "code": ErrorCode.NOT_FOUND,
-                "message": "QR code not found",
-            },
-        )
-    qr_code.folder_id = data.folder_id
-    try:
-        await db.commit()
-        await db.refresh(qr_code)
-    except IntegrityError:
-        logger.exception(
-            "Integrity error, QR code with this name already exists in the folder"
-        )
-        await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": ErrorCode.CONFLICT,
-                "message": "QR code with this name already exists in the folder",
-            },
-        )
-
-    return qr_code_to_response(qr_code)
-
-
-@router.patch(
-    "/bulk-move/",
-    status_code=status.HTTP_200_OK,
-    response_model=MoveQrListResponse,
-    dependencies=[Depends(verify_csrf_origin)],
-)
-async def move_qr_codes(
-    data: MoveQrList,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    if data.folder_id is not None:
-        await ensure_folder_owned(db, data.folder_id, current_user.id)
-
-    unique_ids = set(data.items)
-
-    count_result = await db.execute(
-        select(func.count())
-        .select_from(QrCode)
-        .where(
-            QrCode.id.in_(unique_ids),
-            QrCode.user_id == current_user.id,
-        )
-    )
-    found_count = count_result.scalar_one()
-
-    if found_count != len(unique_ids):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={
-                "code": ErrorCode.NOT_FOUND,
-                "message": "One or more QR codes not found",
-            },
-        )
-
-    stmt = (
-        update(QrCode)
-        .where(
-            QrCode.id.in_(unique_ids),
-            QrCode.user_id == current_user.id,
-        )
-        .values(folder_id=data.folder_id)
-    )
-    try:
-        move_result = await db.execute(stmt)
-        await db.commit()
-    except IntegrityError:
-        logger.exception(
-            "Integrity error, QR code with this name already exists in the folder"
-        )
-        await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": ErrorCode.CONFLICT,
-                "message": "One or more QR codes with the same name already exist in the destination",
-            },
-        )
-
-    return {"moved_count": move_result.rowcount}

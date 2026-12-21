@@ -21,16 +21,11 @@ itsdangerous==2.2.0
 joserfc==1.7.5
 Mako==1.4.1
 MarkupSafe==3.0.3
-mypy_extensions==1.2.0
-packaging==26.4
-pathspec==1.1.1
-platformdirs==4.16.0
 pycparser==3.0
 pydantic==2.13.5
 pydantic-settings==2.15.0
 pydantic_core==2.46.5
 python-dotenv==1.2.3
-pytokens==0.4.1
 SQLAlchemy==2.0.54
 starlette==1.6.0
 truststore==0.10.4
