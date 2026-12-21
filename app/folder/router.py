@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,7 +9,6 @@ from app.utils.types import ErrorCode
 from app.auth.dependencies import get_current_user
 from app.database import get_db
 from app.models.folder import Folder
-from app.models.qr_code import QrCode
 from app.models.user import User
 from app.schemas.folder import (
     FolderCreate,
@@ -42,28 +41,10 @@ async def create_folder(
 
     if not folder_name:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={
                 "code": ErrorCode.VALIDATION_ERROR,
                 "message": "Folder name cannot be empty or whitespace only",
-            },
-        )
-
-    result = await db.execute(
-        select(Folder).where(
-            Folder.user_id == current_user.id,
-            Folder.name == folder_name,
-        )
-    )
-
-    existing_folder = result.scalar_one_or_none()
-
-    if existing_folder is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": ErrorCode.CONFLICT,
-                "message": "Folder with this name already exists",
             },
         )
 
@@ -76,7 +57,7 @@ async def create_folder(
         db.add(folder)
         await db.commit()
     except IntegrityError:
-        logger.exception("Integrity Error, Folder alredy exists with the name")
+        logger.exception("Integrity error, folder with this name already exists")
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -188,46 +169,28 @@ async def update_folder(
     if "name" in data.model_fields_set:
         if data.name is None:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail={
                     "code": ErrorCode.VALIDATION_ERROR,
-                    "message": "Folder name cannot be null or empty",
+                    "message": "Folder name cannot be null",
                 },
             )
         folder_name = data.name.strip()
         if not folder_name:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail={
                     "code": ErrorCode.VALIDATION_ERROR,
                     "message": "Folder name cannot be empty or whitespace only",
                 },
             )
 
-        duplicate_result = await db.execute(
-            select(Folder).where(
-                Folder.user_id == current_user.id,
-                Folder.name == folder_name,
-                Folder.id != folder_id,
-            )
-        )
-
-        duplicate_folder = duplicate_result.scalar_one_or_none()
-
-        if duplicate_folder is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    "code": ErrorCode.CONFLICT,
-                    "message": "Folder with this name already exists",
-                },
-            )
         folder.name = folder_name
         try:
             await db.commit()
             await db.refresh(folder)
         except IntegrityError:
-            logger.exception("Integrity Error, Folder alredy exists with the name")
+            logger.exception("Integrity error, folder with this name already exists")
             await db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -265,15 +228,6 @@ async def delete_folder(
                 "message": "Folder not found",
             },
         )
-
-    await db.execute(
-        update(QrCode)
-        .where(
-            QrCode.folder_id == folder_id,
-            QrCode.user_id == current_user.id,
-        )
-        .values(folder_id=None)
-    )
 
     await db.delete(folder)
     await db.commit()
