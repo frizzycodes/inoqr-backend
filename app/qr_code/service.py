@@ -54,6 +54,9 @@ async def ensure_folder_owned(
         )
 
 
+MAX_SLUG_RETRIES = 5
+
+
 async def create_qr_code(
     db: AsyncSession,
     name: str,
@@ -61,48 +64,50 @@ async def create_qr_code(
     destination: str,
     folder_id: UUID | None = None,
 ) -> QrCode:
-    """Create a new QR code for a user."""
+    """Create a new QR code for a user, retrying if a random slug collides."""
 
-    while True:
+    for attempt in range(MAX_SLUG_RETRIES):
         slug = generate_qr_slug()
-
-        result = await db.execute(select(QrCode).where(QrCode.slug == slug))
-
-        existing_qr = result.scalar_one_or_none()
-
-        if existing_qr is None:
-            break
-
-    qr_code = QrCode(
-        name=name,
-        user_id=user_id,
-        folder_id=folder_id,
-        slug=slug,
-        destination=destination,
-    )
-    try:
-        db.add(qr_code)
-        await db.commit()
-    except IntegrityError as exc:
-        await db.rollback()
-        orig = getattr(exc, "orig", None)
-        constraint = getattr(orig, "constraint_name", None)
-        if constraint == "uq_qr_user_folder_name":
-            logger.exception("Integrity error, QR code with this name already exists")
+        qr_code = QrCode(
+            name=name,
+            user_id=user_id,
+            folder_id=folder_id,
+            slug=slug,
+            destination=destination,
+        )
+        try:
+            db.add(qr_code)
+            await db.commit()
+            return qr_code
+        except IntegrityError as exc:
+            await db.rollback()
+            orig = getattr(exc, "orig", None)
+            constraint = getattr(orig, "constraint_name", None)
+            if constraint in ("uq_qr_user_folder_name_lower", "uq_qr_user_folder_name"):
+                logger.exception("Integrity error, QR code with this name already exists")
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        "code": ErrorCode.CONFLICT,
+                        "message": "QR code with this name already exists",
+                    },
+                )
+            if constraint == "qr_codes_slug_key" and attempt < MAX_SLUG_RETRIES - 1:
+                logger.warning("Slug collision on attempt %d, retrying", attempt + 1)
+                continue
+            logger.exception("Integrity error while creating QR code")
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail={
                     "code": ErrorCode.CONFLICT,
-                    "message": "QR code with this name already exists",
+                    "message": "QR code could not be created due to a conflict",
                 },
             )
-        logger.exception("Integrity error while creating QR code")
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": ErrorCode.CONFLICT,
-                "message": "QR code could not be created due to a conflict",
-            },
-        )
 
-    return qr_code
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "code": ErrorCode.CONFLICT,
+            "message": "Could not generate a unique QR slug",
+        },
+    )

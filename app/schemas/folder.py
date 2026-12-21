@@ -1,15 +1,15 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class FolderCreate(BaseModel):
-    name: str
+    name: str = Field(..., min_length=1, max_length=100)
 
 
 class FolderUpdate(BaseModel):
-    name: str | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=100)
 
 
 class FolderResponse(BaseModel):
@@ -17,6 +17,8 @@ class FolderResponse(BaseModel):
     id: UUID
     user_id: UUID
     name: str
+    qr_count: int = 0
+    total_scans: int = 0
     created_at: datetime
     updated_at: datetime
 

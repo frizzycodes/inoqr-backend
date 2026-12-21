@@ -1,11 +1,11 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy import select, func, delete, update
+from sqlalchemy import select, func, delete, update, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 from app.utils.types import ErrorCode
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import get_current_user, verify_csrf_origin
 from app.database import get_db
 from app.models import QrCode, QrScans
 from app.models.user import User
@@ -40,6 +40,7 @@ router = APIRouter(
     response_model=QrCodeResponse,
     response_model_exclude={"total_scans"},
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(verify_csrf_origin)],
 )
 async def create_qr(
     data: QrCodeCreate,
@@ -114,6 +115,7 @@ async def list_qr_codes(
     page_size: int = Query(10, ge=1, le=100),
     folder_id: UUID | None = Query(None),
     root_only: bool = Query(False),
+    search: str | None = Query(None, max_length=100),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -128,10 +130,24 @@ async def list_qr_codes(
 
     filters = [QrCode.user_id == current_user.id]
 
-    if folder_id is not None and root_only:
+    if folder_id is not None:
+        await ensure_folder_owned(db,folder_id,current_user.id)
         filters.append(QrCode.folder_id == folder_id)
     elif root_only:
         filters.append(QrCode.folder_id.is_(None))
+
+    if search is not None:
+        term = search.strip()
+        if term:
+            escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            pattern = f"%{escaped}%"
+            filters.append(
+                or_(
+                    QrCode.name.ilike(pattern, escape="\\"),
+                    QrCode.slug.ilike(pattern, escape="\\"),
+                    QrCode.destination.ilike(pattern, escape="\\"),
+                )
+            )
 
     offset = (page - 1) * page_size
     total_result = await db.execute(
@@ -175,6 +191,7 @@ async def list_qr_codes(
     "/{qr_id}/",
     response_model=QrCodeResponse,
     response_model_exclude={"total_scans"},
+    dependencies=[Depends(verify_csrf_origin)],
 )
 async def update_qr_code(
     qr_id: UUID,
@@ -252,6 +269,7 @@ async def update_qr_code(
 @router.delete(
     "/{qr_id}/",
     status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(verify_csrf_origin)],
 )
 async def delete_qr_code(
     qr_id: UUID,
@@ -284,6 +302,7 @@ async def delete_qr_code(
     "/bulk-delete/",
     status_code=status.HTTP_200_OK,
     response_model=DeleteQrListResponse,
+    dependencies=[Depends(verify_csrf_origin)],
 )
 async def delete_qr_codes(
     data: DeleteQrList,
@@ -324,6 +343,7 @@ async def delete_qr_codes(
     "/move/{qr_id}/",
     response_model=QrCodeResponse,
     response_model_exclude={"total_scans"},
+    dependencies=[Depends(verify_csrf_origin)],
 )
 async def move_qr_code(
     qr_id: UUID,
@@ -374,6 +394,7 @@ async def move_qr_code(
     "/bulk-move/",
     status_code=status.HTTP_200_OK,
     response_model=MoveQrListResponse,
+    dependencies=[Depends(verify_csrf_origin)],
 )
 async def move_qr_codes(
     data: MoveQrList,
