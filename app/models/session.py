@@ -26,6 +26,7 @@ class UserSession(Base):
     __table_args__ = (
         CheckConstraint("expires_at > created_at", name="chk_session_expiry"),
         Index("idx_sessions_expires_at", "expires_at"),
+        Index("idx_sessions_user_id", "user_id"),
     )
 
     user: Mapped["User"] = relationship(

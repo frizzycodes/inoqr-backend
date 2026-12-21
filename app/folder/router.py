@@ -1,14 +1,16 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.utils.types import ErrorCode
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import get_current_user, verify_csrf_origin
 from app.database import get_db
 from app.models.folder import Folder
+from app.models.qr_code import QrCode
+from app.models.qr_scans import QrScans
 from app.models.user import User
 from app.schemas.folder import (
     FolderCreate,
@@ -27,10 +29,36 @@ router = APIRouter(
 )
 
 
+def _folder_to_response(
+    folder: Folder, qr_count: int = 0, total_scans: int = 0
+) -> FolderResponse:
+    response = FolderResponse.model_validate(folder)
+    response.qr_count = qr_count
+    response.total_scans = total_scans
+    return response
+
+
+def _folder_counts_select():
+    return (
+        select(
+            Folder,
+            func.count(func.distinct(QrCode.id)).label("qr_count"),
+            func.count(QrScans.id).label("total_scans"),
+        )
+        .outerjoin(
+            QrCode,
+            and_(QrCode.folder_id == Folder.id, QrCode.user_id == Folder.user_id),
+        )
+        .outerjoin(QrScans, QrScans.qr_id == QrCode.id)
+        .group_by(Folder.id)
+    )
+
+
 @router.post(
     "/",
     response_model=FolderResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(verify_csrf_origin)],
 )
 async def create_folder(
     data: FolderCreate,
@@ -67,7 +95,7 @@ async def create_folder(
             },
         )
 
-    return folder
+    return _folder_to_response(folder, qr_count=0, total_scans=0)
 
 
 @router.get(
@@ -80,15 +108,15 @@ async def get_folder(
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(
-        select(Folder).where(
+        _folder_counts_select().where(
             Folder.id == folder_id,
             Folder.user_id == current_user.id,
         )
     )
 
-    folder = result.scalar_one_or_none()
+    row = result.one_or_none()
 
-    if folder is None:
+    if row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
@@ -97,7 +125,8 @@ async def get_folder(
             },
         )
 
-    return folder
+    folder, qr_count, total_scans = row
+    return _folder_to_response(folder, qr_count=qr_count, total_scans=total_scans)
 
 
 @router.get(
@@ -121,17 +150,20 @@ async def list_folders(
     offset = (page - 1) * page_size
 
     result = await db.execute(
-        select(Folder)
+        _folder_counts_select()
         .where(Folder.user_id == current_user.id)
         .order_by(Folder.created_at.desc())
         .offset(offset)
         .limit(page_size)
     )
 
-    folders = result.scalars().all()
+    items = [
+        _folder_to_response(folder, qr_count=qr_count, total_scans=total_scans)
+        for folder, qr_count, total_scans in result.all()
+    ]
 
     return {
-        "items": folders,
+        "items": items,
         "total": total,
         "page": page,
         "page_size": page_size,
@@ -141,6 +173,7 @@ async def list_folders(
 @router.patch(
     "/{folder_id}/",
     response_model=FolderResponse,
+    dependencies=[Depends(verify_csrf_origin)],
 )
 async def update_folder(
     folder_id: UUID,
@@ -149,15 +182,15 @@ async def update_folder(
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(
-        select(Folder).where(
+        _folder_counts_select().where(
             Folder.id == folder_id,
             Folder.user_id == current_user.id,
         )
     )
 
-    folder = result.scalar_one_or_none()
+    row = result.one_or_none()
 
-    if folder is None:
+    if row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
@@ -165,6 +198,8 @@ async def update_folder(
                 "message": "Folder not found",
             },
         )
+
+    folder, qr_count, total_scans = row
 
     if "name" in data.model_fields_set:
         if data.name is None:
@@ -199,12 +234,13 @@ async def update_folder(
                     "message": "Folder with this name already exists",
                 },
             )
-    return folder
+    return _folder_to_response(folder, qr_count=qr_count, total_scans=total_scans)
 
 
 @router.delete(
     "/{folder_id}/",
     status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(verify_csrf_origin)],
 )
 async def delete_folder(
     folder_id: UUID,

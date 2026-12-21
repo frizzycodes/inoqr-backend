@@ -28,7 +28,7 @@ def verify_csrf_origin(request: Request) -> None:
             raise HTTPException(
                 status_code=403,
                 detail={
-                    "code": ErrorCode.HTTP_ERROR,
+                    "code": ErrorCode.FORBIDDEN,
                     "message": "Invalid request origin",
                 },
             )
@@ -42,7 +42,7 @@ def verify_csrf_origin(request: Request) -> None:
             raise HTTPException(
                 status_code=403,
                 detail={
-                    "code": ErrorCode.HTTP_ERROR,
+                    "code": ErrorCode.FORBIDDEN,
                     "message": "Invalid request origin",
                 },
             )

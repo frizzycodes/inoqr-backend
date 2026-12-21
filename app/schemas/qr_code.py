@@ -5,13 +5,13 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 
 class QrCodeCreate(BaseModel):
-    name: str
+    name: str = Field(..., min_length=1, max_length=100)
     destination: HttpUrl
     folder_id: UUID | None = None
 
 
 class QrCodeUpdate(BaseModel):
-    name: str | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=100)
     destination: HttpUrl | None = None
 
 

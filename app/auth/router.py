@@ -19,6 +19,7 @@ from app.auth.service import (
     delete_user,
 )
 from app.utils.types import AuthProvider
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 import logging
 
@@ -55,6 +56,11 @@ async def google_auth_callback(request: Request, db: AsyncSession = Depends(get_
         logger.exception("Google authentication failed")
         return redirect_to_frontend("/?error=authentication_failed")
 
+    except IntegrityError:
+        await db.rollback()
+        logger.exception("Integrity error during Google OAuth callback")
+        return redirect_to_frontend("/?error=authentication_failed")
+
     except Exception:
         logger.exception("Unexpected error during Google OAuth callback")
         return redirect_to_frontend("/?error=server_error")
@@ -80,9 +86,7 @@ async def google_auth_callback(request: Request, db: AsyncSession = Depends(get_
 async def login_with_github(request: Request, return_to: str = Query("/")):
     request.session["return_to"] = validate_return_to(return_to)
     redirect_uri = request.url_for("github_auth_callback")
-    return await oauth.github.authorize_redirect(
-        request, redirect_uri, prompt="select_account"
-    )
+    return await oauth.github.authorize_redirect(request, redirect_uri)
 
 
 @router.get("/github/callback/", status_code=302)
@@ -115,6 +119,11 @@ async def github_auth_callback(request: Request, db: AsyncSession = Depends(get_
 
     except OAuthError:
         logger.exception("GitHub authentication failed")
+        return redirect_to_frontend("/?error=authentication_failed")
+
+    except IntegrityError:
+        await db.rollback()
+        logger.exception("Integrity error during GitHub OAuth callback")
         return redirect_to_frontend("/?error=authentication_failed")
 
     except Exception:
