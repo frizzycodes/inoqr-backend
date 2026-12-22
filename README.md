@@ -13,6 +13,7 @@ This repository contains the backend infrastructure for the platform, including:
 
 - OAuth authentication and cookie sessions (Google & GitHub)
 - Folder organization and dynamic QR code management
+- QR design customization persistence (`JSONB`) and logo uploads (S3-compatible object storage / RustFS)
 - Public QR resolution and scan tracking
 - Scan analytics
 - Database management and migrations
@@ -26,11 +27,11 @@ Full endpoint references, request/response schemas, cookie auth rules, and error
 
 ## Local Development
 
-1. Copy `.env.sample` to `.env` and fill in your database and OAuth credentials:
+1. Copy `.env.sample` to `.env` and fill in your database, OAuth, and S3 object storage (`S3_ACCESS_KEY`, `S3_SECRET_KEY`) credentials:
    - Set `FRONTEND_URL` to your exact frontend origin (e.g., `http://127.0.0.1:5173`, no trailing `/`) so CORS and redirects match.
    - Set `DB_HOST=db` when using Docker Compose, or `127.0.0.1` for a local PostgreSQL instance.
 
-2. Run with **Docker Compose** (starts PostgreSQL, runs migrations, and boots the API on port `8000`):
+2. Run with **Docker Compose** (starts PostgreSQL, RustFS object storage, runs migrations, and boots the API on port `8000`):
 
 ```bash
 docker compose up --build

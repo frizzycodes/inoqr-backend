@@ -18,6 +18,8 @@ All QR code endpoints require authentication (`401 UNAUTHORIZED` when unauthenti
 | `POST` | `/api/v1/qrs/bulk-delete/` | `200` | Delete multiple QR codes atomically. |
 | `PATCH` | `/api/v1/qrs/move/{qr_id}/` | `200` | Move a QR code to a folder or root. |
 | `PATCH` | `/api/v1/qrs/bulk-move/` | `200` | Move multiple QR codes to a folder or root. |
+| `POST` | `/api/v1/qrs/logo/` | `201` | Upload a custom QR center logo (PNG/JPEG/WebP, max 2 MB) to object storage. |
+| `GET` | `/api/v1/qrs/logo/{filename}` | `200` | Publicly serve an uploaded QR center logo (immutable cache). |
 
 ---
 
@@ -40,6 +42,7 @@ All QR code endpoints require authentication (`401 UNAUTHORIZED` when unauthenti
 | `name` | `string` | Yes | QR code display name (`1–100` chars, trimmed; unique per user per folder including root, case-insensitive). |
 | `destination` | `HttpUrl` | Yes | Valid `http://` or `https://` URL. |
 | `folder_id` | `UUID \| null` | No | Optional folder owned by the user (defaults to `null`). |
+| `design` | `QrDesign \| null` | No | Optional QR styling JSON mirroring frontend `QRCustomization` (defaults to `null`). Uses `logoUrl` (`http`/`https`) for custom uploaded logos — base64 `uploadedLogo` is rejected. |
 
 **Response (`201 Created`):**
 
@@ -51,6 +54,7 @@ All QR code endpoints require authentication (`401 UNAUTHORIZED` when unauthenti
   "slug": "aB3xK9mQ",
   "destination": "https://inovuslabs.org/events",
   "resolver_url": "http://127.0.0.1:8000/r/aB3xK9mQ/",
+  "design": null,
   "created_at": "2026-12-14T10:00:00Z",
   "updated_at": "2026-12-14T10:00:00Z"
 }
@@ -134,6 +138,7 @@ Returns QR code metadata (without `total_scans`; use [ANALYTICS.md](ANALYTICS.md
 - Both fields are optional; omitting both (`{}`) returns the unchanged QR code.
 - `name` is trimmed (`1–100` chars); passing `null`, `""`, whitespace-only, or >100 characters returns `422 VALIDATION_ERROR`.
 - Passing `"destination": null` is rejected with `422 VALIDATION_ERROR`.
+- `design` is optional; omitting it leaves the saved design unchanged, passing an object replaces it, and passing `"design": null` clears it back to `null`.
 
 **Responses:**
 - `200 OK` — Updated QR code object (`total_scans` omitted).
@@ -228,3 +233,37 @@ Moves `1–100` owned QR codes atomically into a target folder or to root (`"fol
 - `404 NOT_FOUND` — One or more QR codes or non-null `folder_id` not found (or belong to another user).
 - `409 CONFLICT` — One or more QR codes share a name that already exists in the destination or collide with each other (case-insensitive).
 - `422 VALIDATION_ERROR` — Empty `items`, more than 100 items, missing `folder_id` key, or invalid UUID.
+
+---
+
+## 9. Upload QR Logo
+
+### `POST /api/v1/qrs/logo/`
+
+Accepts `multipart/form-data` with field `file` (`image/png`, `image/jpeg`, or `image/webp`, max 2 MB). Verifies real image magic bytes, stores it in the S3-compatible object storage bucket under a random UUID filename, and returns the URL to embed in `design.logoUrl` (with `logoType: "upload"`).
+
+**Response (`201 Created`):**
+
+```json
+{
+  "logo_url": "http://127.0.0.1:8000/api/v1/qrs/logo/a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4.png"
+}
+```
+
+**Error Responses:**
+- `413 CONTENT_TOO_LARGE` — File exceeds 2 MB.
+- `422 VALIDATION_ERROR` — Unsupported MIME type, empty file, or file bytes do not match declared type.
+
+---
+
+## 10. Serve QR Logo
+
+### `GET /api/v1/qrs/logo/{filename}`
+
+**Auth:** Public / None.
+
+Validates `filename` strictly against `^[a-f0-9]{32}\.(png|jpg|webp)$`, streams the image from object storage with `Cache-Control: public, max-age=31536000, immutable`.
+
+**Responses:**
+- `200 OK` — Raw image bytes with matching `Content-Type`.
+- `404 NOT_FOUND` — Invalid filename or object not found.

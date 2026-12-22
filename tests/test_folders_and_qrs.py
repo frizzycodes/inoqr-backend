@@ -286,3 +286,141 @@ async def test_idor_user_b_cannot_access_user_a_resources(auth_client_a, auth_cl
         await auth_client_b.patch(f"/api/v1/qrs/move/{qr_a}/", json={"folder_id": None})
     ).status_code == 404
     assert (await auth_client_b.get(f"/api/v1/analytics/{qr_a}/")).status_code == 404
+
+
+async def test_qr_design_create_replace_omit_and_reset(auth_client_a):
+    design_payload = {
+        "geometryId": "dot-matrix",
+        "fgGradient": {"from": "#abc", "to": "#123456", "rotation": 90},
+        "moduleStyle": "rounded",
+        "foregroundColor": "#0a0",
+        "backgroundColor": "#fff",
+        "eyeBorderStyle": "extra-rounded",
+        "eyeCenterStyle": "dot",
+        "eyeBorderColor": "",
+        "eyeCenterColor": "#f0f",
+        "logoType": "none",
+        # Stale builtinLogo should be coerced to None when logoType == "none"
+        "builtinLogo": "wifi",
+        "logoSize": "lg",
+        "errorCorrection": "H",
+        "moduleMotif": "dot-matrix",
+    }
+
+    created = await auth_client_a.post(
+        "/api/v1/qrs/",
+        json={"name": "Styled", "destination": "https://example.com/s", "design": design_payload},
+    )
+    assert created.status_code == 201
+    qr = created.json()
+    saved = qr["design"]
+    assert saved["foregroundColor"] == "#00AA00"
+    assert saved["backgroundColor"] == "#FFFFFF"
+    assert saved["eyeCenterColor"] == "#FF00FF"
+    assert saved["fgGradient"] == {"from": "#AABBCC", "to": "#123456", "rotation": 90}
+    assert saved["builtinLogo"] is None
+
+    # Omitting design on PATCH keeps it intact
+    renamed = await auth_client_a.patch(
+        f"/api/v1/qrs/{qr['id']}/", json={"name": "Styled 2"}
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["design"] == saved
+
+    # Replacing design with builtin logo
+    replaced = await auth_client_a.patch(
+        f"/api/v1/qrs/{qr['id']}/",
+        json={"design": {"logoType": "builtin", "builtinLogo": "globe"}},
+    )
+    assert replaced.status_code == 200
+    assert replaced.json()["design"]["logoType"] == "builtin"
+    assert replaced.json()["design"]["builtinLogo"] == "globe"
+    assert replaced.json()["design"]["foregroundColor"] == "#000000"
+
+    # Resetting design to null
+    cleared = await auth_client_a.patch(f"/api/v1/qrs/{qr['id']}/", json={"design": None})
+    assert cleared.status_code == 200
+    assert cleared.json()["design"] is None
+
+
+async def test_qr_design_validation_rejects_invalid_payloads(auth_client_a):
+    for bad_design in (
+        {"uploadedLogo": "data:image/png;base64,abc"},
+        {"logoType": "upload", "logoUrl": "data:image/png;base64,abc"},
+        {"logoType": "upload", "logoUrl": None},
+        {"logoType": "builtin", "builtinLogo": None},
+        {"foregroundColor": "red"},
+        {"geometryId": "does-not-exist"},
+        {"fgGradient": {"from": "#000000", "to": "#FFFFFF", "rotation": 500}},
+        {"unknownField": True},
+    ):
+        res = await auth_client_a.post(
+            "/api/v1/qrs/",
+            json={"name": "Bad", "destination": "https://example.com/b", "design": bad_design},
+        )
+        assert res.status_code == 422, f"Expected 422 for {bad_design}"
+
+
+async def test_qr_logo_upload_serve_and_embed_url(auth_client_a, client, monkeypatch):
+    fake_store: dict[str, tuple[bytes, str]] = {}
+    fake_filename = "a" * 32 + ".png"
+
+    async def fake_upload(data: bytes, ext: str, content_type: str) -> str:
+        fake_store[fake_filename] = (data, content_type)
+        return f"http://127.0.0.1:8000/api/v1/qrs/logo/{fake_filename}"
+
+    async def fake_get(filename: str):
+        return fake_store.get(filename)
+
+    async def fake_delete(url: str | None):
+        if url and url.endswith(fake_filename):
+            fake_store.pop(fake_filename, None)
+
+    monkeypatch.setattr("app.qr_code.router.upload_logo", fake_upload)
+    monkeypatch.setattr("app.qr_code.router.get_logo", fake_get)
+    monkeypatch.setattr("app.qr_code.router.delete_logo_by_url", fake_delete)
+
+    # Reject spoofed PNG magic bytes
+    bad = await auth_client_a.post(
+        "/api/v1/qrs/logo/",
+        files={"file": ("fake.png", b"not-a-real-png", "image/png")},
+    )
+    assert bad.status_code == 422
+
+    # Valid PNG magic bytes -> 201 with logo_url
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+    up = await auth_client_a.post(
+        "/api/v1/qrs/logo/",
+        files={"file": ("logo.png", png_bytes, "image/png")},
+    )
+    assert up.status_code == 201
+    logo_url = up.json()["logo_url"]
+    assert logo_url.endswith(fake_filename)
+
+    # Serve publicly with immutable cache header
+    served = await client.get(f"/api/v1/qrs/logo/{fake_filename}")
+    assert served.status_code == 200
+    assert served.headers["content-type"] == "image/png"
+    assert "immutable" in served.headers["cache-control"]
+    assert served.content == png_bytes
+
+    # Path traversal rejected with 404
+    assert (await client.get("/api/v1/qrs/logo/not-a-valid-key.png")).status_code == 404
+
+    # Embed logoUrl in QR design JSONB (not base64)
+    qr = await auth_client_a.post(
+        "/api/v1/qrs/",
+        json={
+            "name": "Branded",
+            "destination": "https://example.com/brand",
+            "design": {"logoType": "upload", "logoUrl": logo_url},
+        },
+    )
+    assert qr.status_code == 201
+    assert qr.json()["design"]["logoUrl"] == logo_url
+    assert qr.json()["design"]["builtinLogo"] is None
+
+    # Deleting QR cleans up stored logo object
+    assert (await auth_client_a.delete(f"/api/v1/qrs/{qr.json()['id']}/")).status_code == 204
+    assert fake_filename not in fake_store
+

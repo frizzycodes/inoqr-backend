@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     def session_cookie_samesite(self) -> str:
         return "lax" if self.DEBUG else "none"
 
+    # Object Storage (S3-compatible: RustFS / R2 / S3)
+    S3_ENDPOINT_URL: str = "http://127.0.0.1:9000"
+    S3_ACCESS_KEY: str = ""
+    S3_SECRET_KEY: str = ""
+    S3_BUCKET: str = "inoqr-logos"
+    S3_REGION: str = "ap-south-1"
+
     # Frontend & App
     FRONTEND_URL: str = "http://127.0.0.1:8000"
     API_BASE_URL: str = "http://127.0.0.1:8000"

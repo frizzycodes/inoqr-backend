@@ -12,6 +12,7 @@ from app.models.folder import Folder
 from app.models.qr_code import QrCode
 from app.models.qr_scans import QrScans
 from app.models.user import User
+from app.storage import delete_logo_by_url
 from app.schemas.folder import (
     FolderCreate,
     FolderUpdate,
@@ -265,7 +266,21 @@ async def delete_folder(
             },
         )
 
+    designs_result = await db.execute(
+        select(QrCode.design).where(
+            QrCode.folder_id == folder.id,
+            QrCode.user_id == current_user.id,
+        )
+    )
+    old_logo_urls = [
+        d.get("logoUrl")
+        for d in designs_result.scalars().all()
+        if isinstance(d, dict) and d.get("logoUrl")
+    ]
+
     await db.delete(folder)
     await db.commit()
+    for url in old_logo_urls:
+        await delete_logo_by_url(url)
 
     return None

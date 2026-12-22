@@ -63,6 +63,7 @@ async def create_qr_code(
     user_id: UUID,
     destination: str,
     folder_id: UUID | None = None,
+    design: dict | None = None,
 ) -> QrCode:
     """Create a new QR code for a user, retrying if a random slug collides."""
 
@@ -74,6 +75,7 @@ async def create_qr_code(
             folder_id=folder_id,
             slug=slug,
             destination=destination,
+            design=design,
         )
         try:
             db.add(qr_code)
