@@ -9,7 +9,10 @@ from app.auth.dependencies import (
 )
 from app.schemas.user import UserResponse
 from app.schemas.error import ErrorResponse
+from app.models.qr_code import QrCode
 from app.models.user import User
+from app.storage import delete_logo_by_url
+from sqlalchemy import select
 from app.database import get_db
 from app.utils.url import validate_return_to, redirect_to_frontend
 from app.auth.service import (
@@ -188,8 +191,18 @@ async def delete_account(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    designs_result = await db.execute(
+        select(QrCode.design).where(QrCode.user_id == current_user.id)
+    )
+    old_logo_urls = [
+        d.get("logoUrl")
+        for d in designs_result.scalars().all()
+        if isinstance(d, dict) and d.get("logoUrl")
+    ]
     await delete_user(current_user, db)
     await db.commit()
+    for url in old_logo_urls:
+        await delete_logo_by_url(url)
     response.delete_cookie(
         key=config.session_cookie_name,
         path="/",

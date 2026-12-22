@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import select, func, delete, update, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
@@ -19,6 +19,13 @@ from app.schemas.qr_code import (
     MoveQr,
     MoveQrList,
     MoveQrListResponse,
+    LogoUploadResponse,
+)
+from app.storage import (
+    LOGO_FILENAME_RE,
+    delete_logo_by_url,
+    get_logo,
+    upload_logo,
 )
 from app.qr_code.service import (
     create_qr_code,
@@ -33,6 +40,100 @@ router = APIRouter(
     prefix="/api/v1/qrs",
     tags=["QR Codes"],
 )
+
+MAX_LOGO_BYTES = 2 * 1024 * 1024  # 2 MB
+_ALLOWED_LOGO_TYPES: dict[str, str] = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/webp": "webp",
+}
+
+
+def _matches_image_signature(data: bytes, ext: str) -> bool:
+    if ext == "png":
+        return data.startswith(b"\x89PNG\r\n\x1a\n")
+    if ext == "jpg":
+        return data.startswith(b"\xff\xd8\xff")
+    if ext == "webp":
+        return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return False
+
+
+@router.post(
+    "/logo/",
+    response_model=LogoUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(verify_csrf_origin)],
+)
+async def upload_qr_logo(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+):
+    ext = _ALLOWED_LOGO_TYPES.get((file.content_type or "").lower())
+    if ext is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "code": ErrorCode.VALIDATION_ERROR,
+                "message": "Logo must be a PNG, JPEG, or WebP image",
+            },
+        )
+
+    data = await file.read(MAX_LOGO_BYTES + 1)
+    if not data:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "code": ErrorCode.VALIDATION_ERROR,
+                "message": "Logo file cannot be empty",
+            },
+        )
+    if len(data) > MAX_LOGO_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail={
+                "code": ErrorCode.VALIDATION_ERROR,
+                "message": "Logo file must be 2 MB or smaller",
+            },
+        )
+    if not _matches_image_signature(data, ext):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "code": ErrorCode.VALIDATION_ERROR,
+                "message": "File contents do not match declared image type",
+            },
+        )
+
+    logo_url = await upload_logo(data, ext, file.content_type.lower())
+    return {"logo_url": logo_url}
+
+
+@router.get("/logo/{filename}")
+async def serve_qr_logo(filename: str):
+    if not LOGO_FILENAME_RE.fullmatch(filename):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": ErrorCode.NOT_FOUND,
+                "message": "Logo not found",
+            },
+        )
+    result = await get_logo(filename)
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": ErrorCode.NOT_FOUND,
+                "message": "Logo not found",
+            },
+        )
+    body, content_type = result
+    return Response(
+        content=body,
+        media_type=content_type,
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 @router.post(
@@ -70,6 +171,11 @@ async def create_qr(
         user_id=current_user.id,
         destination=str(data.destination),
         folder_id=data.folder_id,
+        design=(
+            data.design.model_dump(mode="json", by_alias=True)
+            if data.design is not None
+            else None
+        ),
     )
 
     return qr_code_to_response(qr_code)
@@ -188,12 +294,24 @@ async def delete_qr_codes(
             },
         )
 
+    designs_result = await db.execute(
+        select(QrCode.design).where(
+            QrCode.id.in_(unique_ids),
+            QrCode.user_id == current_user.id,
+        )
+    )
+    old_logo_urls = [
+        d.get("logoUrl") for d in designs_result.scalars().all() if isinstance(d, dict) and d.get("logoUrl")
+    ]
+
     stmt = delete(QrCode).where(
         QrCode.id.in_(unique_ids),
         QrCode.user_id == current_user.id,
     )
     delete_result = await db.execute(stmt)
     await db.commit()
+    for url in old_logo_urls:
+        await delete_logo_by_url(url)
     return {"deleted_count": delete_result.rowcount}
 
 
@@ -401,7 +519,25 @@ async def update_qr_code(
             )
         qr_code.name = qr_name
 
-    if "name" in data.model_fields_set or "destination" in data.model_fields_set:
+    old_logo_url = (
+        qr_code.design.get("logoUrl") if isinstance(qr_code.design, dict) else None
+    )
+    new_logo_url = old_logo_url
+
+    if "design" in data.model_fields_set:
+        new_design = (
+            data.design.model_dump(mode="json", by_alias=True)
+            if data.design is not None
+            else None
+        )
+        qr_code.design = new_design
+        new_logo_url = new_design.get("logoUrl") if isinstance(new_design, dict) else None
+
+    if (
+        "name" in data.model_fields_set
+        or "destination" in data.model_fields_set
+        or "design" in data.model_fields_set
+    ):
         try:
             await db.commit()
             await db.refresh(qr_code)
@@ -415,6 +551,8 @@ async def update_qr_code(
                     "message": "QR code with this name already exists",
                 },
             )
+        if old_logo_url and old_logo_url != new_logo_url:
+            await delete_logo_by_url(old_logo_url)
 
     return qr_code_to_response(qr_code)
 
@@ -447,5 +585,10 @@ async def delete_qr_code(
             },
         )
 
+    old_logo_url = (
+        qr_code.design.get("logoUrl") if isinstance(qr_code.design, dict) else None
+    )
     await db.delete(qr_code)
     await db.commit()
+    if old_logo_url:
+        await delete_logo_by_url(old_logo_url)

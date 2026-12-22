@@ -6,7 +6,7 @@ from sqlalchemy import (
     Index,
 )
 from app.models.base import Base
-from sqlalchemy.dialects.postgresql import UUID, TEXT, TIMESTAMP, VARCHAR
+from sqlalchemy.dialects.postgresql import UUID, TEXT, TIMESTAMP, VARCHAR, JSONB
 from datetime import datetime
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 import uuid
@@ -24,6 +24,7 @@ class QrCode(Base):
     folder_id: Mapped[uuid.UUID | None] = mapped_column(UUID, nullable=True)
     slug: Mapped[str] = mapped_column(VARCHAR(25), unique=True, nullable=False)
     destination: Mapped[str] = mapped_column(TEXT, nullable=False)
+    design: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
