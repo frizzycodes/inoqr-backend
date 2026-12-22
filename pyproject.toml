@@ -6,6 +6,7 @@ dependencies = [
     "alembic",
     "asyncpg",
     "authlib",
+    "boto3",
     "email-validator",
     "fastapi",
     "fastapi-swagger-ui-theme",
@@ -13,6 +14,7 @@ dependencies = [
     "itsdangerous",
     "pydantic",
     "pydantic-settings",
+    "python-multipart",
     "sqlalchemy[asyncio]",
     "uvicorn",
 ]
