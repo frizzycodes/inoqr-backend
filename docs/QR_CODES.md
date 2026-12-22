@@ -251,7 +251,7 @@ Accepts `multipart/form-data` with field `file` (`image/png`, `image/jpeg`, or `
 ```
 
 **Error Responses:**
-- `413 CONTENT_TOO_LARGE` — File exceeds 2 MB.
+- `413 VALIDATION_ERROR` — File exceeds 2 MB.
 - `422 VALIDATION_ERROR` — Unsupported MIME type, empty file, or file bytes do not match declared type.
 
 ---
