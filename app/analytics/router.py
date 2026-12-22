@@ -5,7 +5,7 @@ import uuid
 from app.utils.types import ErrorCode
 from app.models import QrScans, User, QrCode
 from app.auth.dependencies import get_current_user
-from sqlalchemy import select, func
+from sqlalchemy import literal_column, select, func
 from datetime import timedelta, timezone, datetime
 from app.schemas.analytics import DailyScan, QrAnalyticsResponse
 
@@ -24,20 +24,20 @@ async def get_qr_analytics(
         hour=0, minute=0, second=0, microsecond=0
     )
     cutoff = today_start - timedelta(days=days - 1)
+    day_bucket = func.date_trunc(
+        literal_column("'day'"),
+        func.timezone(literal_column("'UTC'"), QrScans.scanned_at),
+    ).label("date")
     stmt = (
         select(
-            func.date_trunc("day", func.timezone("UTC", QrScans.scanned_at)).label(
-                "date"
-            ),
+            day_bucket,
             func.count(QrScans.id).label("count"),
         )
         .select_from(QrCode)
         .outerjoin(QrCode.qr_scans.and_(QrScans.scanned_at >= cutoff))
         .where(QrCode.id == qr_id, current_user.id == QrCode.user_id)
-        .group_by(func.date_trunc("day", func.timezone("UTC", QrScans.scanned_at)))
-        .order_by(
-            func.date_trunc("day", func.timezone("UTC", QrScans.scanned_at)).desc()
-        )
+        .group_by(day_bucket)
+        .order_by(day_bucket.desc())
     )
 
     result = await db.execute(stmt)
