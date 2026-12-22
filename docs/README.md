@@ -52,5 +52,6 @@ All JSON error responses share this structure:
 | `404` | `NOT_FOUND` | Resource or route does not exist (or belongs to another user). |
 | `405` | `METHOD_NOT_ALLOWED` | Unsupported HTTP method for the route. |
 | `409` | `CONFLICT` | Unique constraint conflict (e.g., duplicate folder or QR code name). |
+| `413` | `VALIDATION_ERROR` | Uploaded logo file exceeds the 2 MB limit. |
 | `422` | `VALIDATION_ERROR` | Invalid query/body payload; `error.details` contains field messages. |
 | `500` | `INTERNAL_SERVER_ERROR` | Unhandled server exception. |
