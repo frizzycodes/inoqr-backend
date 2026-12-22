@@ -5,8 +5,7 @@ oauth = OAuth(config)
 oauth.register(
     name="google",
     server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
-    client_kwargs={"scope": "openid email profile"},
-    authorize_params={"code_challenge_method": "S256"},
+    client_kwargs={"scope": "openid email profile", "code_challenge_method": "S256"},
 )
 oauth.register(
     name="github",
