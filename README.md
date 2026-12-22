@@ -27,8 +27,8 @@ Full endpoint references, request/response schemas, cookie auth rules, and error
 ## Local Development
 
 1. Copy `.env.sample` to `.env` and fill in your database and OAuth credentials:
-   - Set `FRONTEND_URL` to your exact frontend origin (e.g., `http://localhost:5173`, no trailing `/`) so CORS and redirects match.
-   - Set `DB_HOST=db` when using Docker Compose, or `localhost` for a local PostgreSQL instance.
+   - Set `FRONTEND_URL` to your exact frontend origin (e.g., `http://127.0.0.1:5173`, no trailing `/`) so CORS and redirects match.
+   - Set `DB_HOST=db` when using Docker Compose, or `127.0.0.1` for a local PostgreSQL instance.
 
 2. Run with **Docker Compose** (starts PostgreSQL, runs migrations, and boots the API on port `8000`):
 
@@ -42,6 +42,12 @@ Or run **locally with Python and [uv](https://docs.astral.sh/uv/)** (requires **
 uv sync
 uv run alembic upgrade head
 uv run uvicorn main:app --reload
+```
+
+Run tests (requires an `inoqr_test` database with migrations applied):
+
+```bash
+uv run pytest
 ```
 
 Verify the server is up at `GET http://127.0.0.1:8000/health/`.
