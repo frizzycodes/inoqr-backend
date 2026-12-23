@@ -28,8 +28,41 @@ QrModuleStyle = Literal[
     "classy",
     "classy-rounded",
 ]
-QrEyeBorderStyle = Literal["square", "extra-rounded"]
-QrEyeCenterStyle = Literal["square", "dot", "diamond", "round"]
+QrEyeBorderStyle = Literal[
+    "square",
+    "extra-rounded",
+    "circle",
+    "leaf",
+    "dome",
+    "dome-br",
+    "arch",
+    "soft-br",
+    "petal",
+    "shield",
+    "skewed",
+    "teardrop",
+    "cut-corner",
+    "cut-corner-br",
+    "brush",
+]
+QrEyeCenterStyle = Literal[
+    "square",
+    "dot",
+    "diamond",
+    "round",
+    "leaf",
+    "dome",
+    "dome-br",
+    "skewed",
+    "brush",
+    "star",
+    "burst",
+    "notched-x",
+    "rounded-x",
+    "plus",
+    "clover",
+    "heart",
+]
 QrLogoType = Literal["none", "builtin", "upload"]
 QrLogoSize = Literal["sm", "md", "lg"]
 QrErrorCorrection = Literal["L", "M", "Q", "H"]
@@ -50,6 +83,12 @@ QrGeometryId = Literal[
     "gem",
     "maze",
     "hearts",
+    "leaf",
+    "dash-bars",
+    "notched-x",
+    "rounded-x",
+    "sparkles",
+    "tilted",
 ]
 
 QrModuleMotif = Literal[
@@ -67,6 +106,12 @@ QrModuleMotif = Literal[
     "gem",
     "maze",
     "hearts",
+    "leaf",
+    "dash-bars",
+    "notched-x",
+    "rounded-x",
+    "sparkles",
+    "tilted",
 ]
 
 QrBuiltinLogo = Literal[
@@ -112,6 +157,7 @@ class QrDesign(BaseModel):
     eyeCenterColor: str = ""
     logoType: QrLogoType = "none"
     builtinLogo: QrBuiltinLogo | None = None
+    builtinLogoColor: str = ""
     logoUrl: HttpUrl | None = None
     logoSize: QrLogoSize = "md"
     errorCorrection: QrErrorCorrection = "M"
@@ -122,7 +168,7 @@ class QrDesign(BaseModel):
     def validate_required_hex(cls, value: str) -> str:
         return _normalize_hex(value)
 
-    @field_validator("eyeBorderColor", "eyeCenterColor")
+    @field_validator("eyeBorderColor", "eyeCenterColor", "builtinLogoColor")
     @classmethod
     def validate_optional_hex(cls, value: str) -> str:
         return _normalize_hex(value, allow_empty=True)
