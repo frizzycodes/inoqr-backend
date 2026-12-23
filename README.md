@@ -1,7 +1,6 @@
 <p align="center">
-  <img alt="header" src="https://shieldcn.dev/header/grid.svg?title=InoQr-Backend&amp;subtitle=A+platform+for+creating+and+managing+static+and+dynamic+QR+codes.&amp;logo=https%3A%2F%2Fassets-frizzlabs.duckdns.org%2Finoqr%2Flogo.png&amp;logoColor=ffffff&amp;mode=light" />
+  <img alt="header" src="https://shieldcn.dev/header/grid.svg?title=InoQr-Backend&amp;subtitle=A+platform+for+creating+and+managing+static+and+dynamic+QR+codes.&amp;logo=https%3A%2F%2Fqr.inovuslabs.org%2Fassets%2Finoqr-logo-K0SOu2VW.png&amp;logoColor=ffffff&amp;mode=light" />
 </p>
-
 <p align="center">
 <img alt="Python" src="https://shieldcn.dev/badge/Python.svg?variant=branded&amp;brand=python">
     <img alt="PostgreSQL" src="https://shieldcn.dev/badge/PostgreSQL.svg?variant=branded&amp;brand=postgresql">
